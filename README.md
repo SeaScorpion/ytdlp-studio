@@ -4,12 +4,14 @@ A Windows app for [yt-dlp](https://github.com/yt-dlp/yt-dlp), built with Rust an
 
 ## Get it
 
-1. Open the **Actions** tab, choose the newest green **Windows build**, and download **YTDLP-Studio-windows**. You need to be signed in to GitHub.
+1. Download the zip from the [latest release](https://github.com/SeaScorpion/ytdlp-studio/releases/latest).
 2. Unzip it into a folder you can write to, not Program Files.
 3. Run `YTDLP-Studio.exe`. It is not code-signed, so Windows may show a SmartScreen warning.
 4. Select **Install all** to fetch yt-dlp, ffmpeg and Deno from their official GitHub releases.
 
 The app needs Microsoft's WebView2, which is included with Windows 11 and current Windows 10.
+
+To update, replace `YTDLP-Studio.exe` and keep the `data` folder.
 
 ## Where things go
 
@@ -58,3 +60,13 @@ cargo build --release -p ytdlp-studio --features custom-protocol
 | `ui` | The interface, in React and TypeScript |
 
 `cargo test -p studio-core` runs the tests. To work on the interface in a browser, run `cargo run -p studio-core --example devserver -- <data folder> <download folder>` and `npm run dev` in `ui`.
+
+### Publish a new version
+
+Change `version` in `Cargo.toml` and `src-tauri/tauri.conf.json`, run `cargo check -p studio-core` to update `Cargo.lock`, commit, then push a matching tag:
+
+```powershell
+git tag v1.0.1; git push origin main v1.0.1
+```
+
+GitHub builds the app, tests it and adds it to a release.

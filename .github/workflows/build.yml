@@ -3,6 +3,8 @@ name: Windows build
 on:
   push:
     branches: [main]
+    # A version tag such as v1.0.0 also publishes a release.
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -78,3 +80,33 @@ jobs:
           name: YTDLP-Studio-windows
           path: out
           if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check that the tag matches the app version
+        run: |
+          grep -qx "version = \"${TAG#v}\"" Cargo.toml || { echo "Tag $TAG does not match the version in Cargo.toml"; exit 1; }
+      - uses: actions/download-artifact@v4
+        with:
+          name: YTDLP-Studio-windows
+          path: app
+      - name: Publish
+        run: |
+          zip="YTDLP-Studio-${TAG#v}-windows-x64.zip"
+          (cd app && zip -r "../$zip" .)
+          sha256sum "$zip" > "$zip.sha256"
+          printf '%s\n' \
+            "1. Download **$zip** below and unzip it into a folder you can write to, not Program Files." \
+            "2. Run \`YTDLP-Studio.exe\`. It is not code-signed, so Windows may show a SmartScreen warning." \
+            "3. Select **Install all** to fetch yt-dlp, ffmpeg and Deno." "" \
+            "To update, replace \`YTDLP-Studio.exe\` and keep the \`data\` folder." > notes.md
+          gh release create "$TAG" "$zip" "$zip.sha256" --verify-tag --title "YTDLP Studio ${TAG#v}" --notes-file notes.md --generate-notes
