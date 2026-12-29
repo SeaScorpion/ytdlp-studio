@@ -104,6 +104,7 @@ impl Engine {
                 match (&result, stop) {
                     (Ok(End::Done(v, note)), _) => {
                         j.status = "done".into();
+                        j.started = false;
                         j.percent = 100.0;
                         j.filepath = v.filepath.clone();
                         j.size = v.size as f64;
@@ -113,6 +114,7 @@ impl Engine {
                     }
                     (Ok(End::Skipped(why, path)), _) => {
                         j.status = "skipped".into();
+                        j.started = false;
                         j.message = why.clone();
                         j.filepath = path.clone();
                     }
@@ -159,7 +161,7 @@ impl Engine {
     fn download(&self, job: &Job) -> Result<End> {
         let s = self.settings();
         let dest = PathBuf::from(&job.dest);
-        if let Some(f) = self.existing(&s, &job.preset, &job.item, &dest) {
+        if let Some(f) = self.existing(&s, &job.preset, &job.item, &dest).filter(|_| !job.started) {
             let why = if f.parent() == Some(&dest) { "Already in this folder" } else { "Already in your download folder" };
             return Ok(End::Skipped(why.into(), f.to_string_lossy().into_owned()));
         }
@@ -169,6 +171,8 @@ impl Engine {
         let a = args::download(&s, &job.preset, &tools, &job.item, &dest, true)?;
         let shown = args::download(&s, &job.preset, &tools, &job.item, &dest, false)?;
         self.log(job.id, &format!("> yt-dlp {}", args::quote(&shown)));
+        self.change(job.id, |j| j.started = true);
+        self.db().save_jobs(std::iter::once(&Job { started: true, ..job.clone() }))?;
         let mut child = process::command(&ytdlp).args(&a).spawn().map_err(|e| anyhow!("Could not start yt-dlp: {e}"))?;
         let stop_now = {
             let mut st = self.st();
@@ -253,8 +257,8 @@ impl Engine {
             return Err(anyhow!("{}", if error.is_empty() { format!("yt-dlp stopped ({status})") } else { error }));
         }
         let mut v = video_from(job, &info, &file);
-        let note = self.catalogue(&s, &mut v, exists)?;
-        if exists {
+        let note = self.catalogue(&s, &mut v, exists && !job.started)?;
+        if exists && !job.started {
             return Ok(End::Skipped("Already in this folder".into(), file));
         }
         Ok(End::Done(Box::new(v), if status.success() { note } else { error }))

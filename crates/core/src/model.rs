@@ -230,6 +230,9 @@ pub struct Job {
     pub message: String,
     pub filepath: String,
     pub added: i64,
+    /// Set once yt-dlp has begun, so a file left by an interrupted run is
+    /// finished off instead of being mistaken for a complete download.
+    pub started: bool,
     pub percent: f64,
     pub speed: f64,
     pub eta: f64,

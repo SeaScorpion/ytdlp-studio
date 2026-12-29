@@ -19,7 +19,7 @@ fn ready() -> bool {
 
 fn serve(dir: &Path) -> String {
     for (i, len) in [3, 3, 3].iter().enumerate() {
-        let out = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", &format!("testsrc2=s=160x90:d={len}"), "-f", "lavfi", "-i", &format!("sine=d={len}"), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]).arg(dir.join(format!("vid{}.mp4", i + 1))).output().unwrap();
+        let out = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", &format!("testsrc2=s=640x360:d={len}"), "-f", "lavfi", "-i", &format!("sine=d={len}"), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]).arg(dir.join(format!("vid{}.mp4", i + 1))).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     }
     let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
@@ -167,6 +167,11 @@ fn pause_resume_cancel_and_restart() {
     e.shutdown();
     until("stopped", || statuses(&e)[0] == "queued");
     drop(e);
+    // As if it had been stopped after downloading but before tags were written.
+    for f in files(&dir) {
+        std::fs::remove_file(dir.join(f)).unwrap();
+    }
+    std::fs::copy(t.path().join("vid1.mp4"), dir.join("vid1 [vid1].mp4")).unwrap();
     // The queue survives a restart and waits to be resumed.
     let (e, _) = open(t.path());
     assert_eq!(statuses(&e), ["queued", "cancelled", "queued"]);
@@ -176,6 +181,8 @@ fn pause_resume_cancel_and_restart() {
     e.call("jobs.action", json!({ "action": "resume_queue" })).unwrap();
     settled(&e);
     assert_eq!(statuses(&e), ["done", "cancelled", "done"]);
+    assert!(dir.join("vid1 [vid1].nfo").is_file(), "the interrupted video was finished off");
+    assert_eq!(e.call("library", json!({})).unwrap().as_array().unwrap().len(), 2);
 }
 
 #[test]
