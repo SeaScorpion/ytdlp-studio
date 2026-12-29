@@ -2,9 +2,11 @@ import { FolderOpen, LayoutGrid, List, Play, RefreshCw, Sparkles, Tags as TagsIc
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, bytes, date, Dialog, plural, Rows, Tags, Thumb, time } from "./kit";
 import { openPanel } from "./layout";
+import { matches, parseSearch } from "./search";
 import { run, saveUi, toast, useStore } from "./store";
 import type { Video } from "./types";
 
+const HELP = `Search one field with title:, channel:, category: or tag:, as in "title: weld, category: learning". Put - in front to leave something out, as in "-shorts" or "-tag: music". Use quotes for an exact phrase.`;
 type Suggestion = { id: number; tags: string[]; category: string };
 
 export function Library() {
@@ -22,7 +24,7 @@ export function Library() {
   const tags = useMemo(() => uniq((v) => v.tags), [videos]), chans = useMemo(() => uniq((v) => [v.channel]), [videos]);
   const cats = useMemo(() => uniq((v) => [v.category]), [videos]);
   const catNames = useMemo(() => [...new Set([...settings.categories, ...cats.map((c) => c[0])])].sort(), [settings.categories, cats]);
-  const shown = useMemo(() => { const s = q.trim().toLowerCase(); return videos.filter((v) => (!s || `${v.title} ${v.channel} ${v.source_title} ${v.tags.join(" ")}`.toLowerCase().includes(s)) && (!cat || (cat === "-" ? !v.category : v.category === cat)) && (!tag || (tag === "-" ? !v.tags.length : v.tags.includes(tag))) && (!chan || v.channel === chan) && (!media || (media === "missing" ? v.missing : v.media === media))); }, [videos, q, cat, tag, chan, media]);
+  const shown = useMemo(() => { const s = parseSearch(q); return videos.filter((v) => matches(s, { title: v.title, channel: v.channel, category: v.category, tag: v.tags.join("\n") }, [v.title, v.channel, v.source_title, v.category, ...v.tags].join("\n")) && (!cat || (cat === "-" ? !v.category : v.category === cat)) && (!tag || (tag === "-" ? !v.tags.length : v.tags.includes(tag))) && (!chan || v.channel === chan) && (!media || (media === "missing" ? v.missing : v.media === media))); }, [videos, q, cat, tag, chan, media]);
   const chosen = videos.filter((v) => sel.has(v.id));
   const common = chosen.length ? chosen[0].tags.filter((t) => chosen.every((v) => v.tags.includes(t))) : [];
   const oneCat = chosen.length && chosen.every((v) => v.category === chosen[0].category) ? chosen[0].category : "";
@@ -47,7 +49,7 @@ export function Library() {
 
   return <div className="panel" ref={box}>
     <div className="toolbar">
-      <input type="search" aria-label="Search library" placeholder="Search titles, channels and tags" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input type="search" aria-label="Search library" placeholder="Search, or title: weld, tag: metal" title={HELP} value={q} onChange={(e) => setQ(e.target.value)} />
       {pickList("Category", "All categories", cat, setCat, cats, "No category")}
       {pickList("Tag", "All tags", tag, setTag, tags, "No tags")}
       {pickList("Channel", "All channels", chan, setChan, chans)}

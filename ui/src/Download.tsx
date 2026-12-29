@@ -1,17 +1,20 @@
-import { ChevronDown, ChevronRight, Download as Dl, Search, Square } from "lucide-react";
+import { ChevronDown, CalendarRange, ChevronRight, Download as Dl, Search, Square } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { call } from "./bridge";
 import { Button, date, PathField, plural, Rows, Thumb, time } from "./kit";
 import { openPanel } from "./layout";
-import { findVideos, run, saveSettings, stopFinding, toast, useStore } from "./store";
+import { inRange } from "./dates";
+import { matches, parseSearch } from "./search";
+import { checkDates, findVideos, run, saveSettings, stopDates, stopFinding, toast, useStore } from "./store";
 import { ToolsMissing } from "./Tools";
 import type { Item } from "./types";
 
 const KINDS = [["channel", "Channel"], ["playlist", "Playlist"], ["video", "Single videos"]];
+const HELP = `Search one field with title: or channel:, as in "title: weld, channel: kiwi". Put - in front to leave something out, as in "-shorts" or "-title: live". Use quotes for an exact phrase.`;
 const group = (i: Item) => (i.source.kind === "video" ? "video" : `${i.source.kind}|${i.source.id}|${i.source.title}`);
 
 export function Download() {
-  const { link, probe, found, presets, settings } = useStore();
+  const { link, probe, found, presets, settings, dateCheck } = useStore();
   const [mixed, setMixed] = useState<string[] | null>(null);
   const [remember, setRemember] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -25,6 +28,8 @@ export function Download() {
   const [more, setMore] = useState(false);
   const [preview, setPreview] = useState("");
   const [busy, setBusy] = useState(false);
+  const [byDate, setByDate] = useState(false), [when, setWhen] = useState("before"), [from, setFrom] = useState(""), [to, setTo] = useState("");
+  const [dated, setDated] = useState<{ from: string; to: string; urls: string[] } | null>(null);
   const last = useRef(-1), known = useRef(new Set<string>());
   const presetId = presets.some((p) => p.id === preset) ? preset : settings.default_preset;
 
@@ -42,7 +47,7 @@ export function Download() {
 
   // New results start ticked; ones already on disk are unticked once checked.
   useEffect(() => {
-    if (!found.length) { known.current = new Set(); setPicked(new Set()); setHave(new Set()); setDests([]); last.current = -1; return; }
+    if (!found.length) { setDated(null); if (dateCheck) stopDates(); known.current = new Set(); setPicked(new Set()); setHave(new Set()); setDests([]); last.current = -1; return; }
     const fresh = found.filter((i) => !known.current.has(i.url));
     fresh.forEach((i) => known.current.add(i.url));
     if (fresh.length) setPicked((p) => new Set([...p, ...fresh.map((i) => i.url)]));
@@ -72,8 +77,8 @@ export function Download() {
   }, [more, first, presetId, dest, settings, presets]);
 
   const shown = useMemo(() => {
-    const q = text.trim().toLowerCase();
-    const l = found.filter((i) => (!hide || !have.has(i.url)) && (!q || `${i.title} ${i.channel}`.toLowerCase().includes(q)));
+    const q = parseSearch(text);
+    const l = found.filter((i) => (!hide || !have.has(i.url)) && matches(q, { title: i.title, channel: i.channel }, `${i.title}\n${i.channel}`));
     if (sort === "title") l.sort((a, b) => a.title.localeCompare(b.title));
     if (sort === "newest") l.sort((a, b) => b.upload_date.localeCompare(a.upload_date));
     if (sort === "oldest") l.sort((a, b) => (a.upload_date || "9").localeCompare(b.upload_date || "9"));
@@ -91,6 +96,29 @@ export function Download() {
     last.current = idx;
     setPicked(n);
   };
+  // Ticks by upload date. The choice covers the videos that were listed when it was made.
+  const applyDates = () => setDated({ from: when === "before" ? "" : from, to: when === "after" ? "" : to, urls: shown.map((i) => i.url) });
+  const byDay = useMemo(() => {
+    if (!dated) return null;
+    const scope = new Set(dated.urls), r = { yes: [] as string[], unsure: [] as string[], none: 0, no: 0, skipped: 0 };
+    for (const i of found) {
+      if (!scope.has(i.url)) continue;
+      const m = inRange(i, dated.from, dated.to);
+      if (m === "none") r.none++; else if (m === "no") r.no++; else if (have.has(i.url)) r.skipped++; else r[m].push(i.url);
+    }
+    return r;
+  }, [dated, found, have]);
+  const yesKey = byDay ? byDay.yes.join("\n") : null;
+  const applied = useRef<{ dated: typeof dated; yes: Set<string> }>({ dated: null, yes: new Set() });
+  useEffect(() => {
+    const before = applied.current;
+    applied.current = { dated, yes: new Set(byDay?.yes) };
+    if (!byDay) return;
+    if (before.dated !== dated) return setPicked(new Set(byDay.yes));
+    // Exact dates arriving later only add ticks, so changes made by hand stay.
+    const more = byDay.yes.filter((u) => !before.yes.has(u));
+    if (more.length) setPicked((p) => new Set([...p, ...more]));
+  }, [dated, yesKey]);
   const setAll = (f: (i: Item) => boolean) => setPicked((p) => { const n = new Set(p); shown.forEach((i) => (f(i) ? n.add(i.url) : n.delete(i.url))); return n; });
   const setKind = (key: string, kind: string) => useStore.setState((s) => ({ found: s.found.map((i) => (group(i) === key ? { ...i, source: { ...i.source, kind } } : i)) }));
 
@@ -124,21 +152,35 @@ export function Download() {
         <label>Save as <select value={src.kind} onChange={(e) => setKind(key, e.target.value)}>{KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
       </div>; })}
       <div className="toolbar">
-        <input type="search" aria-label="Filter videos" placeholder="Filter by title or channel" value={text} onChange={(e) => setText(e.target.value)} />
+        <input type="search" aria-label="Filter videos" placeholder="Search, or title: weld, channel: kiwi" title={HELP} value={text} onChange={(e) => setText(e.target.value)} />
         <select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value)}>{[["listed", "Listed order"], ["newest", "Newest first"], ["oldest", "Oldest first"], ["title", "Title"], ["longest", "Longest first"], ["shortest", "Shortest first"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         <Button kind="quiet" onClick={() => setAll((i) => !have.has(i.url))}>Select all new</Button>
         <Button kind="quiet" onClick={() => setAll(() => false)}>Clear</Button>
         <Button kind="quiet" onClick={() => setAll((i) => !picked.has(i.url))}>Invert</Button>
         {text.trim() && <Button kind="quiet" onClick={() => setPicked(new Set(shown.map((i) => i.url)))}>Only these {shown.length.toLocaleString()}</Button>}
         {have.size > 0 && <label className="check"><input type="checkbox" checked={hide} onChange={(e) => setHide(e.target.checked)} />Hide {have.size} already downloaded</label>}
+        <Button kind="quiet" icon={<CalendarRange />} aria-expanded={byDate} onClick={() => setByDate(!byDate)}>By date</Button>
         <span className="grow" /><span className="muted" aria-live="polite">{probe.running ? `Listing, ${found.length} so far` : ""}</span>
       </div>
+      {text && parseSearch(text).some((t) => t.field === "tag" || t.field === "category") && <p className="help hint">tag: and category: only work in the Library, so they are ignored here.</p>}
+      {byDate && <form className="toolbar" onSubmit={(e) => { e.preventDefault(); applyDates(); }}>
+        <span>Uploaded</span><select aria-label="Date range" value={when} onChange={(e) => setWhen(e.target.value)}><option value="before">on or before</option><option value="after">on or after</option><option value="between">between</option></select>
+        {when !== "before" && <input type="date" aria-label="From date" value={from} onChange={(e) => setFrom(e.target.value)} />}
+        {when === "between" && <span>and</span>}
+        {when !== "after" && <input type="date" aria-label="To date" value={to} onChange={(e) => setTo(e.target.value)} />}
+        <Button type="submit" disabled={probe.running || (when !== "before" && !from) || (when !== "after" && !to) || (when === "between" && from > to)}>Tick matching</Button>
+        {when === "between" && !!from && !!to && from > to && <span className="err">The first date is after the second.</span>}
+        {probe.running && <span className="muted">Available once the list is complete.</span>}
+        {byDay && <span className="muted" aria-live="polite">{[`${byDay.yes.length.toLocaleString()} match`, byDay.unsure.length && `${byDay.unsure.length.toLocaleString()} too close to tell`, byDay.none && `${byDay.none.toLocaleString()} ${byDay.none === 1 ? "has" : "have"} no date`, byDay.skipped && `${byDay.skipped.toLocaleString()} already downloaded`].filter(Boolean).join(", ")}</span>}
+        {dateCheck ? <><span className="muted">Checking {dateCheck.done} of {dateCheck.total}</span><Button icon={<Square />} onClick={stopDates}>Stop</Button></> : byDay && byDay.unsure.length > 0 && <Button onClick={() => checkDates(byDay.unsure)}>Check exact dates</Button>}
+      </form>}
+      {byDate && byDay && byDay.unsure.length > 0 && <p className="help hint">YouTube lists dates as "3 years ago". Videos too close to your date stay unticked until their exact date is checked, which takes a second or two each.</p>}
     </>}
     <Rows items={shown} height={56} className="grow" empty={probe.running ? <p className="empty">Reading the link. Large channels can take a minute.</p> : found.length ? <p className="empty">Nothing matches this filter.</p> : !probe.error && !mixed && <div className="empty"><p>Paste a link above to see its videos. You choose which ones to download.</p><p>Several links work too, one per line with Shift+Enter.</p></div>}
       render={(i, n) => <label key={i.url} className={`item ${picked.has(i.url) ? "on" : ""}`}>
         <input type="checkbox" checked={picked.has(i.url)} onChange={(e) => tick(n, e.nativeEvent as MouseEvent)} />
         {settings.ui.thumbnails && <Thumb src={i.thumbnail} />}
-        <span className="item-main"><span className="item-title" title={i.title}>{i.title}</span><span className="muted">{[i.channel, date(i.upload_date)].filter(Boolean).join(", ")}</span></span>
+        <span className="item-main"><span className="item-title" title={i.title}>{i.title}</span><span className="muted">{[i.channel, i.upload_date && `${i.approx_date ? "around " : ""}${date(i.upload_date)}`].filter(Boolean).join(", ")}</span></span>
         {have.has(i.url) && <span className="badge ok">Downloaded</span>}
         <span className="num muted">{time(i.duration)}</span>
       </label>} />

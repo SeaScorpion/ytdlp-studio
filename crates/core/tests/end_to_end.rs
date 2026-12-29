@@ -277,3 +277,16 @@ fn imports_warn_and_keep_local_programs() {
     assert_ne!(s.root, "/evil");
     assert!(e.call("file.write", json!({ "path": t.path().join("x.exe"), "text": "" })).is_err());
 }
+
+#[test]
+fn exact_dates_are_looked_up() {
+    if !ready() { return; }
+    let t = tempfile::tempdir().unwrap();
+    let base = serve(t.path());
+    let (e, ev) = open(t.path());
+    let urls = [format!("{base}/vid1.mp4"), format!("{base}/missing.mp4"), format!("{base}/vid2.mp4")];
+    e.call("dates.start", json!({ "id": "d", "urls": urls })).unwrap();
+    until("dates", || ev.lock().unwrap().iter().any(|(n, v)| n == "dates" && v["done"] == json!(true)));
+    let got: Vec<Value> = ev.lock().unwrap().iter().filter(|(n, v)| n == "dates" && v["url"].is_string()).map(|(_, v)| v["url"].clone()).collect();
+    assert_eq!(got, [json!(urls[0]), json!(urls[2])], "a video that cannot be read does not stop the rest");
+}

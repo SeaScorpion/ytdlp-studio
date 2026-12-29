@@ -169,6 +169,25 @@ impl Engine {
                 });
                 Value::Null
             }
+            "dates.start" => {
+                let (id, urls): (String, Vec<String>) = (get(&a, "id")?, get(&a, "urls")?);
+                let s = self.settings();
+                let tools = self.tool_paths();
+                let y = tools.ytdlp.clone().ok_or_else(|| anyhow!("yt-dlp is not installed"))?;
+                let common = args::common(&s, &tools)?;
+                self.st().probes.insert(id.clone(), 0);
+                let e = self.clone();
+                std::thread::spawn(move || {
+                    let started = |pid: u32| e.st().probes.get_mut(&id).map(|p| *p = pid).is_some();
+                    let r = probe::dates(&y, &common, &urls, &started, &mut |url, date| {
+                        e.emit("dates", json!({ "id": id, "url": url, "date": date }));
+                        e.st().probes.contains_key(&id)
+                    });
+                    e.st().probes.remove(&id);
+                    e.emit("dates", json!({ "id": id, "done": true, "error": r.err().map(|e| format!("{e:#}")).unwrap_or_default() }));
+                });
+                Value::Null
+            }
             "probe.stop" => {
                 let pid = self.st().probes.remove(&text(&a, "id"));
                 if let Some(p) = pid.filter(|p| *p != 0) {

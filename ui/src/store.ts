@@ -5,13 +5,17 @@ import type { Item, Job, Opt, Plugin, Preset, Rule, Schedule, Settings, Tool, Ui
 
 export interface Toast { id: number; kind: "info" | "error" | "success"; text: string; action?: { label: string; run: () => void } }
 interface Probe { id: string; running: boolean; queue: { url: string; mode: string }[]; error: string }
+/** The videos in the current run, from when the queue last became busy. */
+export interface Batch { ids: number[]; done: number; failed: number }
 interface Store {
+  batch: Batch; dateCheck: { id: string; done: number; total: number } | null;
   ready: boolean; fatal: string;
   settings: Settings; presets: Preset[]; rules: Rule[]; schedules: Schedule[]; tools: Tool[] | null; plugins: Plugin[]; options: Opt[] | null;
   jobs: Job[]; paused: boolean; videos: Video[]; installs: Record<string, number>;
   probe: Probe; found: Item[]; toasts: Toast[]; version: string; dataDir: string; link: string; editPreset: string; settingsTab: string;
 }
 export const useStore = create<Store>(() => ({
+  batch: { ids: [], done: 0, failed: 0 }, dateCheck: null,
   ready: false, fatal: "", settings: null as any, presets: [], rules: [], schedules: [], tools: null, plugins: [], options: null,
   jobs: [], paused: false, videos: [], installs: {}, probe: { id: "", running: false, queue: [], error: "" }, found: [], toasts: [], version: "", dataDir: "", link: "", editPreset: "", settingsTab: "downloads",
 }));
@@ -52,7 +56,15 @@ export async function loadState() {
   applyUi(ui);
   set({ settings: { ...s.settings, ui }, presets: s.presets, rules: s.rules, schedules: s.schedules, plugins: s.plugins, version: s.version, dataDir: s.data_dir, ready: true, ...(s.tools.length ? { tools: s.tools } : {}) });
 }
-const loadJobs = async () => { const j = await call("jobs"); set({ jobs: j.jobs, paused: j.paused }); };
+const ACTIVE = ["queued", "running", "paused"];
+function track(jobs: Job[]): { jobs: Job[]; batch: Batch } {
+  const state = new Map(jobs.map((j) => [j.id, j.status])), old = get().batch.ids.filter((i) => state.has(i) && state.get(i) !== "cancelled");
+  const active = jobs.filter((j) => ACTIVE.includes(j.status)).map((j) => j.id);
+  // Work added after everything finished starts a new count.
+  const ids = active.length && !old.some((i) => ACTIVE.includes(state.get(i)!)) && !active.some((i) => old.includes(i)) ? active : [...new Set([...old, ...active])];
+  return { jobs, batch: { ids, done: ids.filter((i) => !ACTIVE.includes(state.get(i)!)).length, failed: ids.filter((i) => state.get(i) === "failed").length } };
+}
+const loadJobs = async () => { const j = await call("jobs"); set({ ...track(j.jobs), paused: j.paused }); };
 const loadLibrary = async () => set({ videos: await call("library") });
 export async function loadOptions() { if (!get().options) set({ options: (await run<Opt[]>("options")) ?? [] }); }
 
@@ -69,6 +81,12 @@ async function nextProbe() {
   set({ probe: { ...probe, id, queue } });
   try { await call("probe.start", { id, ...first }); } catch (e) { set((s) => ({ probe: { ...s.probe, id: "", error: String(e) } })); nextProbe(); }
 }
+export function checkDates(urls: string[]) {
+  const id = crypto.randomUUID();
+  set({ dateCheck: { id, done: 0, total: urls.length } });
+  call("dates.start", { id, urls }).catch((e) => { set({ dateCheck: null }); toast("error", String(e)); });
+}
+export function stopDates() { const d = get().dateCheck; set({ dateCheck: null }); if (d) run("probe.stop", { id: d.id }); }
 export function stopFinding() {
   const { probe } = get();
   set({ probe: { ...probe, id: "", running: false, queue: [] } });
@@ -85,7 +103,7 @@ export async function start() {
           if (!timers.jobs) timers.jobs = setTimeout(() => {
             delete timers.jobs;
             const p = pending; pending = new Map();
-            set((s) => ({ jobs: s.jobs.map((j) => p.get(j.id) ?? j) }));
+            set((s) => track(s.jobs.map((j) => p.get(j.id) ?? j)));
           }, 120);
           break;
         case "jobs": later("loadJobs", loadJobs, 60); break;
@@ -94,6 +112,13 @@ export async function start() {
           if (v.id !== get().probe.id) break;
           if (v.items.length) set((s) => ({ found: [...s.found, ...v.items] }));
           if (v.done) { if (v.error) set((s) => ({ probe: { ...s.probe, error: v.error } })); nextProbe(); }
+          break;
+        }
+        case "dates": {
+          const d = get().dateCheck;
+          if (!d || v.id !== d.id) break;
+          if (v.done) { set({ dateCheck: null }); if (v.error) toast("error", v.error); break; }
+          set((s) => ({ dateCheck: { ...d, done: d.done + 1 }, found: v.date ? s.found.map((i) => (i.url === v.url ? { ...i, upload_date: v.date, approx_date: false } : i)) : s.found }));
           break;
         }
         case "tools": set({ tools: v.tools, ...(v.options_changed ? { options: null } : {}) }); break;

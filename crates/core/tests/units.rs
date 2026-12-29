@@ -71,6 +71,8 @@ fn channel_and_playlist_sources() {
         "playlist_title": "Name - Videos", "playlist_id": "UC1234567890123456789012", "playlist_channel": "Name", "playlist_channel_id": "UC1234567890123456789012", "playlist_index": 1, "timestamp": 1700000000 });
     let i = probe::item_from(&ch, "https://www.youtube.com/@name");
     assert_eq!((i.source.kind.as_str(), i.source.title.as_str(), i.upload_date.as_str()), ("channel", "Name", "20231114"));
+    assert!(i.approx_date);
+    assert!(!probe::item_from(&json!({ "id": "v", "webpage_url": "https://x/v", "upload_date": "20231114", "timestamp": 1700000000 }), "https://x/v").approx_date);
     let pl = json!({ "id": "v1", "url": "https://www.youtube.com/watch?v=v1", "title": "T", "ie_key": "Youtube", "playlist_title": "Best of", "playlist_id": "PLx", "playlist_channel": "Someone", "playlist_channel_id": "UCz" });
     let i = probe::item_from(&pl, "https://www.youtube.com/playlist?list=PLx");
     assert_eq!((i.source.kind.as_str(), i.source.title.as_str(), i.source.owner.as_str()), ("playlist", "Best of", "Someone"));

@@ -30,6 +30,9 @@ Change any of this in **Settings, Folders and filenames**. Each preset can also 
 ## Good to know
 
 - **Duplicates:** a video is skipped when a file with its ID is already in the destination folder. Keep `[%(id)s]` in the filename for this to work after renaming or moving files.
+- **Search:** `title: weld, channel: kiwi` searches single fields, `-shorts` or `-title: live` leaves things out, and quotes keep a phrase together. `category:` and `tag:` work in the Library.
+- **By date:** ticks videos uploaded on or before, on or after, or between dates. YouTube lists dates as "3 years ago", so videos too close to your date stay unticked until you choose **Check exact dates**.
+- **Pop-out layout:** in **Appearance**, keeps the queue and library in floating windows opened from the top right. The queue button shows the current video, with the whole batch on the line below.
 - **Layout:** drag tabs to move, split or stack screens. Save arrangements in **Appearance**.
 - **Custom CSS:** if it makes the app unusable, press Ctrl+Shift+0 to turn it off.
 - **Schedules:** only run while the app is open, and are off by default.

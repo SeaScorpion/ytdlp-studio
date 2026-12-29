@@ -210,6 +210,8 @@ pub struct Item {
     pub channel: String,
     pub duration: Option<f64>,
     pub upload_date: String,
+    /// The site only gave something like "3 years ago".
+    pub approx_date: bool,
     pub thumbnail: String,
     pub views: Option<u64>,
     pub site: String,

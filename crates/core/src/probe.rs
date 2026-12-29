@@ -49,6 +49,7 @@ pub fn item_from(j: &Value, asked: &str) -> Item {
         list.iter().find(|t| t["width"].as_f64().unwrap_or(0.0) >= 160.0).or(list.first())
             .and_then(|t| t["url"].as_str()).map(str::to_string).unwrap_or_else(|| s(j, &["thumbnail"]))
     };
+    let approx_date = s(j, &["upload_date"]).is_empty() && !j["timestamp"].is_null() && s(j, &["ie_key"]) == "Youtube";
     let upload_date = match (s(j, &["upload_date"]), j["timestamp"].as_f64()) {
         (d, Some(t)) if d.is_empty() => chrono::DateTime::from_timestamp(t as i64, 0).map(|d| d.format("%Y%m%d").to_string()).unwrap_or_default(),
         (d, _) => d,
@@ -59,6 +60,7 @@ pub fn item_from(j: &Value, asked: &str) -> Item {
         channel: s(j, &["channel", "uploader", "playlist_channel", "playlist_uploader"]),
         duration: j["duration"].as_f64(),
         upload_date,
+        approx_date,
         thumbnail: thumb,
         views: j["view_count"].as_u64(),
         site: s(j, &["ie_key", "extractor_key"]).trim_end_matches("Tab").to_string(),
@@ -127,4 +129,39 @@ pub fn list(
         }
     }
     Ok(n)
+}
+
+/// Opens each video's page for its exact upload date. `found` gets the link as
+/// it was given and the date, which is empty when there is none.
+pub fn dates(
+    ytdlp: &Path, common: &[String], urls: &[String],
+    started: &dyn Fn(u32) -> bool, found: &mut dyn FnMut(&str, &str) -> bool,
+) -> Result<()> {
+    // A command line only holds so many links.
+    for part in urls.chunks(40) {
+        let mut c = process::command(ytdlp);
+        c.args(common).args(["--no-playlist", "--ignore-errors", "--ignore-no-formats-error", "--skip-download"]);
+        c.args(["--print", "@@D|%(upload_date|)s|%(original_url)s", "--"]).args(part).stderr(std::process::Stdio::null());
+        let mut child = c.spawn()?;
+        let mut go = started(child.id());
+        if go {
+            for line in BufReader::new(child.stdout.take().unwrap()).split(b'\n').map_while(|l| l.ok()) {
+                let line = String::from_utf8_lossy(&line);
+                if let Some((date, url)) = line.trim_end().strip_prefix("@@D|").and_then(|l| l.split_once('|')) {
+                    if !found(url, date) {
+                        go = false;
+                        break;
+                    }
+                }
+            }
+        }
+        if !go {
+            process::kill_tree(child.id());
+        }
+        let _ = child.wait();
+        if !go {
+            break;
+        }
+    }
+    Ok(())
 }
