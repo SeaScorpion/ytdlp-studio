@@ -40,5 +40,6 @@ export function attach(a: DockviewApi) {
   const saved = useStore.getState().settings.ui.layout;
   useLayout(saved ?? standard);
   let t: any;
+  if (!saved) saveUi({ layout: a.toJSON() });
   a.onDidLayoutChange(() => { clearTimeout(t); t = setTimeout(() => saveUi({ layout: a.toJSON() }), 500); });
 }
