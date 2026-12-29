@@ -10,6 +10,7 @@ import { Download } from "./Download";
 import { Button, bytes } from "./kit";
 import { attach, openPanel, PANELS, togglePopout } from "./layout";
 import { Library } from "./Library";
+import { Menu } from "./Menu";
 import { Plugins } from "./Plugins";
 import { Presets } from "./Presets";
 import { Queue } from "./Queue";
@@ -92,6 +93,7 @@ function App() {
     {ui.statusBar && <Status />}
     <div className="toasts" aria-live="polite">{toasts.map((t) => <div key={t.id} className={`toast ${t.kind}`} role={t.kind === "error" ? "alert" : undefined}><span className="grow">{t.text}</span>{t.action && <Button onClick={() => { t.action!.run(); closeToast(t.id); }}>{t.action.label}</Button>}<Button kind="quiet" title="Dismiss" icon={<X />} onClick={() => closeToast(t.id)} /></div>)}</div>
     <ImportDialog />
+    <Menu />
   </div>;
 }
 createRoot(document.getElementById("root")!).render(<App />);

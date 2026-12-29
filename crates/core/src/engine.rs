@@ -82,6 +82,14 @@ impl Engine {
         if settings.root.is_empty() {
             settings.root = downloads.to_string_lossy().into_owned();
         }
+        if settings.revision < 2 {
+            // 1.2 lowered the default from two at once.
+            if settings.concurrent == 2 {
+                settings.concurrent = 1;
+            }
+            settings.revision = 2;
+        }
+        process::set_gentle(settings.gentle);
         let mut db = Db::open(&data.join("library.db"))?;
         let mut jobs = db.jobs()?;
         for j in jobs.iter_mut().filter(|j| j.status == "running") {
@@ -210,5 +218,13 @@ impl Engine {
             p
         };
         pids.into_iter().filter(|p| *p != 0).for_each(process::kill_tree);
+        process::kill_all();
+        // Give the workers a moment to note where they stopped and tidy up.
+        for _ in 0..40 {
+            if self.st().running.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
     }
 }

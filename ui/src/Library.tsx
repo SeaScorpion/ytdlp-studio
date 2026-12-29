@@ -2,6 +2,7 @@ import { FolderOpen, LayoutGrid, List, Play, RefreshCw, Sparkles, Tags as TagsIc
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, bytes, date, Dialog, plural, Rows, Tags, Thumb, time } from "./kit";
 import { openPanel } from "./layout";
+import { openMenu } from "./Menu";
 import { matches, parseSearch } from "./search";
 import { run, saveUi, toast, useStore } from "./store";
 import type { Video } from "./types";
@@ -40,6 +41,10 @@ export function Library() {
   const update = (p: object) => run("library.update", { ids, ...p });
   const retag = (next: string[]) => update({ add: next.filter((t) => !common.includes(t)), remove: common.filter((t) => !next.includes(t)) });
   const open = (v: Video, reveal: boolean) => run("open", { path: v.filepath, reveal });
+  const menu = (v: Video) => (e: React.MouseEvent) => openMenu(e, [
+    { label: "Play", icon: <Play />, run: () => open(v, false) },
+    { label: "Show in folder", icon: <FolderOpen />, run: () => open(v, true) },
+  ]);
   const suggest = async () => { setAsking(true); const r = await run<Suggestion[]>("plugins.suggest", { id: tagger!.id, ids }); setAsking(false); if (r) r.length ? setReview(r) : toast("info", "No suggestions came back"); };
   const accept = async () => { for (const s of review!) await run("library.update", { ids: [s.id], add: s.tags, ...(s.category ? { category: s.category } : {}) }); setReview(null); };
 
@@ -58,8 +63,8 @@ export function Library() {
       <Button kind="quiet" title="Check for moved or deleted files" icon={<RefreshCw />} onClick={async () => { const n = await run<number>("library.check"); if (n != null) toast("info", n ? `${plural(n, "file")} missing` : "Every file is where it should be"); }} />
       <Button kind="quiet" title={grid ? "Show as list" : "Show as grid"} icon={grid ? <List /> : <LayoutGrid />} onClick={() => saveUi({ libraryView: grid ? "list" : "grid" })} />
     </div>
-    {grid ? <Rows items={rows} height={196} className="grow" empty={empty} render={(r, ri) => <div key={ri} className="cards" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }}>{r.map((v, ci) => <button key={v.id} className={`card ${sel.has(v.id) ? "on" : ""}`} aria-pressed={sel.has(v.id)} onClick={(e) => click(v, ri * cols + ci, e)} onDoubleClick={() => open(v, false)}><Thumb src={v.thumbnail} /><span className="card-title">{v.title}</span><span className="muted clip">{v.missing ? "File missing" : v.channel}</span></button>)}</div>} />
-      : <Rows items={shown} height={56} className="grow" empty={empty} render={(v, i) => <button key={v.id} className={`item lib ${sel.has(v.id) ? "on" : ""}`} aria-pressed={sel.has(v.id)} onClick={(e) => click(v, i, e)} onDoubleClick={() => open(v, false)}>
+    {grid ? <Rows items={rows} height={196} className="grow" empty={empty} render={(r, ri) => <div key={ri} className="cards" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }}>{r.map((v, ci) => <button key={v.id} className={`card ${sel.has(v.id) ? "on" : ""}`} aria-pressed={sel.has(v.id)} onClick={(e) => click(v, ri * cols + ci, e)} onContextMenu={menu(v)} onDoubleClick={() => open(v, false)}><Thumb src={v.thumbnail} /><span className="card-title">{v.title}</span><span className="muted clip">{v.missing ? "File missing" : v.channel}</span></button>)}</div>} />
+      : <Rows items={shown} height={56} className="grow" empty={empty} render={(v, i) => <button key={v.id} className={`item lib ${sel.has(v.id) ? "on" : ""}`} aria-pressed={sel.has(v.id)} onClick={(e) => click(v, i, e)} onContextMenu={menu(v)} onDoubleClick={() => open(v, false)}>
         {settings.ui.thumbnails && <Thumb src={v.thumbnail} />}
         <span className="item-main"><span className="item-title">{v.title}</span><span className="muted clip">{[v.channel, v.source_kind === "playlist" && v.source_title, date(v.upload_date)].filter(Boolean).join(", ")}</span></span>
         {v.missing && <span className="badge bad">Missing</span>}

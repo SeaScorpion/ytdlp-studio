@@ -48,6 +48,10 @@ impl Engine {
             "settings.save" => {
                 let s: Settings = get(&a, "settings")?;
                 options::split_args(&s.extra_args)?;
+                if !s.work_dir.trim().is_empty() && !Path::new(s.work_dir.trim()).is_absolute() {
+                    bail!("Choose a full path for the working folder, such as D:\\Temp");
+                }
+                process::set_gentle(s.gentle);
                 save(&self.file("settings"), &s)?;
                 let tools_changed = {
                     let mut st = self.st();
@@ -134,7 +138,7 @@ impl Engine {
                     return Ok(json!(cached));
                 }
                 let Some(y) = self.tool_paths().ytdlp else { return Ok(json!([])) };
-                let out = process::command(&y).args(["--ignore-config", "--encoding", "utf-8", "--help"]).env("COLUMNS", "80").output().context("Could not start yt-dlp")?;
+                let out = process::output(process::command(&y).args(["--ignore-config", "--encoding", "utf-8", "--help"]).env("COLUMNS", "80")).context("Could not start yt-dlp")?;
                 let list = options::parse_help(&String::from_utf8_lossy(&out.stdout));
                 self.st().options = list.clone();
                 json!(list)
@@ -209,7 +213,7 @@ impl Engine {
                     let dir = if deep { folders::root(&s, &p) } else { d.clone() };
                     let ids = scans.entry(dir.clone()).or_insert_with(|| {
                         let re = regex::Regex::new(r"\[([^\[\]]+)\]").unwrap();
-                        walkdir::WalkDir::new(&dir).max_depth(if deep { 12 } else { 1 }).into_iter().filter_map(|e| e.ok())
+                        folders::files(&dir, deep)
                             .map(|e| e.file_name().to_string_lossy().into_owned())
                             .filter(|n| folders::is_media(n, &p.media))
                             .flat_map(|n| re.captures_iter(&n).map(|c| c[1].to_string()).collect::<Vec<_>>()).collect()
@@ -239,7 +243,7 @@ impl Engine {
                 };
                 let s: Settings = if a["settings"].is_object() { get(&a, "settings")? } else { self.settings() };
                 let d = self.dest(&s, &p, &item, &text(&a, "dest"), false);
-                let list = args::download(&s, &p, &self.tool_paths(), &item, &d, false)?;
+                let list = args::download(&s, &p, &self.tool_paths(), &item, &d, None)?;
                 json!(format!("yt-dlp {}", args::quote(&list)))
             }
             "enqueue" => {
@@ -415,6 +419,14 @@ impl Engine {
                 self.open_path(&p, a["reveal"].as_bool().unwrap_or(false))?;
                 Value::Null
             }
+            "open.url" => {
+                let u = text(&a, "url");
+                if !(u.starts_with("https://") || u.starts_with("http://")) || u.chars().any(|c| c.is_control() || c.is_whitespace()) {
+                    bail!("This is not a web link");
+                }
+                process::open_url(&u)?;
+                Value::Null
+            }
             "open.data" => {
                 let p = match text(&a, "what").as_str() { "plugins" => self.plugin_dir(), _ => self.0.data.clone() };
                 self.open_path(&p, false)?;
@@ -458,7 +470,8 @@ impl Engine {
                     // Places on this computer stay as they are; an imported file
                     // must not be able to choose which programs run.
                     let old = self.settings();
-                    (s.tools, s.cookies, s.root) = (old.tools, old.cookies, old.root);
+                    (s.tools, s.cookies, s.root, s.work_dir) = (old.tools, old.cookies, old.root, old.work_dir);
+                    s.revision = old.revision;
                     self.run("settings.save", json!({ "settings": s }))?;
                 }
                 if !b["presets"].is_null() {

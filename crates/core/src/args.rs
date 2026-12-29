@@ -110,9 +110,9 @@ fn preset_args(p: &Preset, a: &mut Vec<String>) {
 
 pub const INFO_FIELDS: &str = "id,title,description,tags,categories,channel,uploader,duration,upload_date,extractor_key,webpage_url,thumbnail,filepath";
 
-/// The part of the command a person would recognise; `for_app` adds the
-/// switches the app needs to follow progress.
-pub fn download(s: &Settings, p: &Preset, tools: &ToolPaths, item: &Item, dest: &Path, for_app: bool) -> Result<Vec<String>> {
+/// The part of the command a person would recognise; `work` is given for
+/// a real download and adds the switches the app needs.
+pub fn download(s: &Settings, p: &Preset, tools: &ToolPaths, item: &Item, dest: &Path, work: Option<&Path>) -> Result<Vec<String>> {
     let mut a = common(s, tools)?;
     a.extend(["--no-playlist".into(), "--windows-filenames".into()]);
     if !s.rate_limit.trim().is_empty() {
@@ -123,7 +123,16 @@ pub fn download(s: &Settings, p: &Preset, tools: &ToolPaths, item: &Item, dest: 
     a.extend(split_args(&p.extra_args)?);
     let name = if p.filename.trim().is_empty() { &s.filename } else { &p.filename };
     a.extend(["-P".into(), dest.to_string_lossy().into_owned(), "-o".into(), folders::fill_template(name, item)]);
-    if for_app {
+    if let Some(work) = work {
+        a.extend(["-P".into(), format!("temp:{}", work.to_string_lossy())]);
+        // yt-dlp asks ffmpeg to move the index to the front of every MP4, which
+        // writes the file twice at each step. Players do not need it.
+        let own = |o: &Map<String, Value>, e: &str| ["--ppa", "--postprocessor-args"].iter().any(|f| o.contains_key(*f) || e.contains(f));
+        if !own(&s.options, &s.extra_args) && !own(&p.options, &p.extra_args) {
+            for step in ["Merger", "Metadata", "VideoRemuxer", "EmbedSubtitle", "ModifyChapters", "ExtractAudio"] {
+                a.extend(["--postprocessor-args".into(), format!("{step}+ffmpeg_o:-movflags -faststart")]);
+            }
+        }
         a.extend([
             "--newline".into(), "--no-quiet".into(), "--no-simulate".into(), "--progress".into(),
             "--progress-template".into(),

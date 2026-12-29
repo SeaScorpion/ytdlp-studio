@@ -3,5 +3,5 @@
   "identifier": "main",
   "description": "What the app window may use",
   "windows": ["main"],
-  "permissions": ["core:event:default", "dialog:allow-open", "dialog:allow-save", "notification:default", "clipboard-manager:allow-read-text"]
+  "permissions": ["core:event:default", "dialog:allow-open", "dialog:allow-save", "notification:default", "clipboard-manager:allow-read-text", "clipboard-manager:allow-write-text"]
 }

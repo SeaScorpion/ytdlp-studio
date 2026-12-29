@@ -1,7 +1,8 @@
 import { ArrowUpToLine, FolderOpen, Pause, Play, RotateCcw, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { call } from "./bridge";
-import { Button, bytes, Rows, time } from "./kit";
+import { Button, bytes, Dialog, plural, Rows, time } from "./kit";
+import { openMenu } from "./Menu";
 import { run, useStore } from "./store";
 import type { Job } from "./types";
 
@@ -19,6 +20,7 @@ export function Queue() {
   const { jobs, paused } = useStore();
   const [view, setView] = useState("all");
   const [open, setOpen] = useState<number | null>(null);
+  const [clearing, setClearing] = useState(false);
   const [log, setLog] = useState<string[]>([]);
   const n = (s: string[]) => jobs.filter((j) => !s.length || s.includes(j.status)).length;
   const ids = (...s: string[]) => jobs.filter((j) => s.includes(j.status)).map((j) => j.id);
@@ -41,12 +43,16 @@ export function Queue() {
       <span className="grow" />
       {failed.length > 0 && <Button icon={<RotateCcw />} onClick={() => act("retry", failed)}>Retry failed</Button>}
       {finished.length > 0 && <Button kind="quiet" onClick={() => act("remove", finished)}>Clear finished</Button>}
+      {jobs.length > 0 && <Button kind="quiet" onClick={() => setClearing(true)}>Clear queue</Button>}
       {(paused || ids("queued", "running").length > 0) && <Button kind={paused ? "main" : undefined} icon={paused ? <Play /> : <Pause />}
         onClick={async () => { if (paused) { await act("resume_queue"); } else { const r = ids("running"); await act("pause_queue"); if (r.length) { await act("pause", r); await act("resume", r); } } }}>{paused ? "Resume queue" : "Pause queue"}</Button>}
     </div>
     {paused && ids("queued").length > 0 && <div className="notice"><p>The queue is paused with {ids("queued").length} waiting.</p></div>}
     <Rows items={shown} height={52} className="grow" empty={<p className="empty">{jobs.length ? "Nothing here." : "Downloads will appear here."}</p>} render={(j) =>
-      <div key={j.id} className={`job ${j.status} ${open === j.id ? "on" : ""}`}>
+      <div key={j.id} className={`job ${j.status} ${open === j.id ? "on" : ""}`} onContextMenu={(e) => { if (j.filepath) openMenu(e, [
+        { label: "Play", icon: <Play />, run: () => run("open", { path: j.filepath }) },
+        { label: "Show in folder", icon: <FolderOpen />, run: () => run("open", { path: j.filepath, reveal: true }) },
+      ]); }}>
         <button className="job-main" aria-expanded={open === j.id} onClick={() => setOpen(open === j.id ? null : j.id)}>
           <span className="item-title">{j.item.title}</span><span className={`job-status ${j.status}`} title={j.message}>{status(j)}</span>
         </button>
@@ -61,6 +67,8 @@ export function Queue() {
         </span>
         {(j.status === "running" || j.status === "paused") && <span className="bar" role="progressbar" aria-label={j.item.title} aria-valuenow={Math.round(j.percent)}><span style={{ width: `${j.percent}%` }} /></span>}
       </div>} />
+    {clearing && <Dialog title="Clear the whole queue?" onClose={() => setClearing(false)} actions={<><Button onClick={() => setClearing(false)}>Cancel</Button><Button kind="danger" onClick={() => { setClearing(false); setOpen(null); act("clear"); }}>Clear queue</Button></>}>
+      <p>{n(["queued", "running", "paused"]) > 0 ? `This stops ${plural(n(["queued", "running", "paused"]), "download")} and deletes the unfinished files.` : "This empties the list."} Videos that have finished stay on your disk and in the library.</p></Dialog>}
     {sel && <div className="drawer"><div className="row"><span className="grow clip muted" title={sel.dest}>{sel.filepath || sel.dest}</span><Button kind="quiet" title="Close details" icon={<X />} onClick={() => setOpen(null)} /></div>
       {sel.status === "failed" && <p className="err">{sel.message}</p>}
       <pre className="log" tabIndex={0}>{log.join("\n") || "No activity recorded in this session."}</pre></div>}

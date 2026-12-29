@@ -59,7 +59,7 @@ pub fn status(s: &Settings, bin: &Path) -> Vec<ToolStatus> {
             let (path, source) = locate(custom, bin, name);
             let version = path
                 .as_ref()
-                .and_then(|p| process::command(p).arg(flag).output().ok())
+                .and_then(|p| process::output(process::command(p).arg(flag)).ok())
                 .and_then(|o| String::from_utf8_lossy(&o.stdout).lines().next().map(str::to_string))
                 .map(|l| {
                     let l = l.trim_start_matches("ffmpeg version ").trim_start_matches("deno ");

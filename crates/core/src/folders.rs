@@ -87,17 +87,56 @@ pub fn is_media(name: &str, media: &str) -> bool {
     !Regex::new(r"\.f\d[\w-]*$").unwrap().is_match(stem)
 }
 
+/// Holds unfinished files, one folder for each download.
+pub const WORK: &str = ".unfinished";
+
+pub fn work_dir(s: &Settings, job: &Job) -> PathBuf {
+    let base = if s.work_dir.trim().is_empty() { PathBuf::from(&job.dest) } else { PathBuf::from(s.work_dir.trim()) };
+    base.join(WORK).join(format!("{}-{}", job.added, job.id))
+}
+
+/// Deletes what an abandoned download left behind. Finished files are never touched.
+pub fn remove_partial(s: &Settings, job: &Job) {
+    let work = work_dir(s, job);
+    // Windows may hold on to files for a moment after their program is stopped.
+    for _ in 0..5 {
+        if std::fs::remove_dir_all(&work).is_ok() || !work.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    // Only goes when it is empty.
+    let _ = std::fs::remove_dir(work.parent().unwrap_or(&work));
+    // Versions before 1.2 kept unfinished files beside the finished ones.
+    if job.started && !job.item.id.is_empty() {
+        let tag = format!("[{}]", job.item.id);
+        let part = Regex::new(r"(?i)(\.part(-Frag\d+)?(\.part)?|\.ytdl|\.temp\.\w+|\.f\d[\w-]*\.\w+)$").unwrap();
+        for e in std::fs::read_dir(&job.dest).into_iter().flatten().flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if n.contains(&tag) && part.is_match(&n) && e.path().is_file() {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+}
+
+/// Every file in a folder, leaving out unfinished ones.
+pub fn files(dir: &Path, deep: bool) -> impl Iterator<Item = walkdir::DirEntry> {
+    walkdir::WalkDir::new(dir)
+        .max_depth(if deep { 12 } else { 1 })
+        .into_iter()
+        .filter_entry(|e| e.file_name() != WORK)
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+}
+
 /// Looks for a finished file whose name carries `[id]`.
 pub fn find_by_id(dir: &Path, id: &str, media: &str, deep: bool) -> Option<PathBuf> {
     if id.is_empty() {
         return None;
     }
     let tag = format!("[{id}]");
-    walkdir::WalkDir::new(dir)
-        .max_depth(if deep { 12 } else { 1 })
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file())
+    files(dir, deep)
         .find(|e| {
             let n = e.file_name().to_string_lossy();
             n.contains(&tag) && is_media(&n, media)

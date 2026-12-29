@@ -45,6 +45,10 @@ export async function notify(title: string, body: string) {
   const n = await import("@tauri-apps/plugin-notification");
   if ((await n.isPermissionGranted()) || (await n.requestPermission()) === "granted") n.sendNotification({ title, body });
 }
+export async function copyText(text: string) {
+  if (!inApp) return navigator.clipboard.writeText(text);
+  await (await import("@tauri-apps/plugin-clipboard-manager")).writeText(text);
+}
 export async function clipboardText(): Promise<string> {
   if (!inApp) return "";
   try { return await (await import("@tauri-apps/plugin-clipboard-manager")).readText(); } catch { return ""; }

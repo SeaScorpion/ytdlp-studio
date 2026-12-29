@@ -18,7 +18,7 @@ export interface Ui {
   cssOn: boolean; css: string; layout: any; layouts: { name: string; layout: any; popout?: boolean }[]; popout: boolean; popoutSizes: Record<string, { left: number; top: number; width: number; height: number }>; libraryView: "list" | "grid"; simpleOptions: boolean;
 }
 export interface Settings {
-  root: string; folder_channel: string; folder_playlist: string; folder_video: string; folder_overrides: { name: string; path: string }[]; filename: string; default_preset: string; concurrent: number; rate_limit: string; resume_on_launch: boolean; mixed_link: string; duplicate_check: string;
+  root: string; folder_channel: string; folder_playlist: string; folder_video: string; folder_overrides: { name: string; path: string }[]; filename: string; default_preset: string; concurrent: number; gentle: boolean; work_dir: string; rate_limit: string; resume_on_launch: boolean; mixed_link: string; duplicate_check: string;
   cookies: { mode: string; browser: string; profile: string; file: string }; embed_tags: boolean; write_nfo: boolean; use_site_category: boolean; use_site_tags: boolean; categories: string[]; schedules_enabled: boolean; schedule_catchup: boolean; close_to_tray: boolean; minimise_to_tray: boolean; notifications: boolean; clipboard_links: boolean; ignore_config: boolean;
   tools: { ytdlp_path: string; ffmpeg_path: string; deno_path: string; channel: string }; options: Opts; extra_args: string; ui: Ui;
 }

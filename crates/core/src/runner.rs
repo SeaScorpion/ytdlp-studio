@@ -7,6 +7,8 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+/// Ending for a job that is to vanish from the list.
+const CLEARED: &str = "cleared";
 const ACTIVE: [&str; 3] = ["queued", "running", "paused"];
 
 enum End {
@@ -102,9 +104,10 @@ impl Engine {
             if let Some(j) = st.jobs.iter_mut().find(|j| j.id == id) {
                 (j.speed, j.eta, j.phase) = (0.0, 0.0, String::new());
                 match (&result, stop) {
+                    // Closed while tags were being written: finish them next time.
+                    (Ok(End::Done(_, note)), Some("queued")) if !note.is_empty() => j.status = "queued".into(),
                     (Ok(End::Done(v, note)), _) => {
                         j.status = "done".into();
-                        j.started = false;
                         j.percent = 100.0;
                         j.filepath = v.filepath.clone();
                         j.size = v.size as f64;
@@ -114,7 +117,6 @@ impl Engine {
                     }
                     (Ok(End::Skipped(why, path)), _) => {
                         j.status = "skipped".into();
-                        j.started = false;
                         j.message = why.clone();
                         j.filepath = path.clone();
                     }
@@ -125,7 +127,16 @@ impl Engine {
                         st.finished.1 += 1;
                     }
                 }
+                if ["done", "skipped"].contains(&j.status.as_str()) || stop == Some(CLEARED) {
+                    folders::remove_partial(&st.settings, j);
+                    j.started = false;
+                }
                 let _ = self.db().save_jobs(std::iter::once(&*j));
+            }
+            if stop == Some(CLEARED) {
+                st.jobs.retain(|j| j.id != id);
+                st.logs.remove(&id);
+                let _ = self.db().delete_jobs(&[id]);
             }
             let waiting = !st.paused && st.jobs.iter().any(|j| j.status == "queued");
             if st.running.is_empty() && !waiting && st.finished != (0, 0) {
@@ -133,6 +144,9 @@ impl Engine {
             }
         }
         self.push(id);
+        if self.st().jobs.iter().all(|j| j.id != id) {
+            self.emit("jobs", Value::Null);
+        }
         if matches!(result, Ok(End::Done(..))) {
             self.emit("library", Value::Null);
         }
@@ -168,12 +182,14 @@ impl Engine {
         let tools = self.tool_paths();
         let ytdlp = tools.ytdlp.clone().ok_or_else(|| anyhow!("yt-dlp is not installed. Install it in Settings, Tools."))?;
         std::fs::create_dir_all(&dest).map_err(|e| anyhow!("Could not create {}: {e}", dest.display()))?;
-        let a = args::download(&s, &job.preset, &tools, &job.item, &dest, true)?;
-        let shown = args::download(&s, &job.preset, &tools, &job.item, &dest, false)?;
+        let work = folders::work_dir(&s, job);
+        std::fs::create_dir_all(&work).map_err(|e| anyhow!("Could not create {}: {e}", work.display()))?;
+        let a = args::download(&s, &job.preset, &tools, &job.item, &dest, Some(&work))?;
+        let shown = args::download(&s, &job.preset, &tools, &job.item, &dest, None)?;
         self.log(job.id, &format!("> yt-dlp {}", args::quote(&shown)));
         self.change(job.id, |j| j.started = true);
         self.db().save_jobs(std::iter::once(&Job { started: true, ..job.clone() }))?;
-        let mut child = process::command(&ytdlp).args(&a).spawn().map_err(|e| anyhow!("Could not start yt-dlp: {e}"))?;
+        let mut child = process::spawn(process::command(&ytdlp).args(&a)).map_err(|e| anyhow!("Could not start yt-dlp: {e}"))?;
         let stop_now = {
             let mut st = self.st();
             match st.running.get_mut(&job.id) {
@@ -257,7 +273,11 @@ impl Engine {
             return Err(anyhow!("{}", if error.is_empty() { format!("yt-dlp stopped ({status})") } else { error }));
         }
         let mut v = video_from(job, &info, &file);
-        let note = self.catalogue(&s, &mut v, exists && !job.started)?;
+        // yt-dlp has already written the site's own category as the genre.
+        let sites: Vec<&str> = info["categories"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let written = job.preset.embed_metadata && sites.len() == 1
+            && ![&s.options, &job.preset.options].iter().any(|o| o.contains_key("--no-embed-metadata"));
+        let note = self.catalogue(&s, &mut v, exists && !job.started, written)?;
         if exists && !job.started {
             return Ok(End::Skipped("Already in this folder".into(), file));
         }
@@ -265,7 +285,7 @@ impl Engine {
     }
 
     /// Applies rules, writes tags and adds the file to the library.
-    fn catalogue(&self, s: &Settings, v: &mut Video, existed: bool) -> Result<String> {
+    fn catalogue(&self, s: &Settings, v: &mut Video, existed: bool, written: bool) -> Result<String> {
         if existed && self.db().find_videos(&v.video_id, &v.url, &v.media)?.iter().any(|x| x.filepath == v.filepath) {
             return Ok(String::new());
         }
@@ -278,7 +298,8 @@ impl Engine {
                 rules::add_tag(&mut v.tags, &t);
             }
         }
-        let has = !v.tags.is_empty() || !v.category.is_empty();
+        let same = written && v.tags.is_empty() && v.category == v.site_category;
+        let has = !same && (!v.tags.is_empty() || !v.category.is_empty());
         let note = self.write_tags(s, v, has);
         v.size = std::fs::metadata(&v.filepath).map(|m| m.len() as i64).unwrap_or(0);
         v.id = self.db().save_video(v)?;
@@ -311,6 +332,18 @@ impl Engine {
                 "resume_queue" => st.paused = false,
                 _ => {}
             }
+            let everything: Vec<i64>;
+            let (action, ids) = if action == "clear" {
+                everything = st.jobs.iter().map(|j| j.id).collect();
+                for r in st.running.values_mut() {
+                    r.stop = Some(CLEARED);
+                    kill.push(r.pid);
+                }
+                st.paused = false;
+                ("remove", &everything[..])
+            } else {
+                (action, ids)
+            };
             let set: HashSet<i64> = ids.iter().copied().collect();
             let mut changed = vec![];
             for j in st.jobs.iter_mut().filter(|j| set.contains(&j.id)) {
@@ -338,6 +371,8 @@ impl Engine {
             if action == "remove" {
                 let gone: Vec<i64> = ids.iter().copied().filter(|i| !st.running.contains_key(i)).collect();
                 let g: HashSet<i64> = gone.iter().copied().collect();
+                // Nothing can resume these any more.
+                st.jobs.iter().filter(|j| g.contains(&j.id)).for_each(|j| folders::remove_partial(&st.settings, j));
                 st.jobs.retain(|j| !g.contains(&j.id));
                 gone.iter().for_each(|i| { st.logs.remove(i); });
                 self.db().delete_jobs(&gone)?;

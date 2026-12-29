@@ -1,9 +1,10 @@
-import { ChevronDown, CalendarRange, ChevronRight, Download as Dl, Search, Square } from "lucide-react";
+import { ChevronDown, CalendarRange, ChevronRight, Copy, Download as Dl, ExternalLink, Search, Square } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { call } from "./bridge";
+import { call, copyText } from "./bridge";
 import { Button, date, PathField, plural, Rows, Thumb, time } from "./kit";
 import { openPanel } from "./layout";
 import { inRange } from "./dates";
+import { openMenu } from "./Menu";
 import { matches, parseSearch } from "./search";
 import { checkDates, findVideos, run, saveSettings, stopDates, stopFinding, toast, useStore } from "./store";
 import { ToolsMissing } from "./Tools";
@@ -177,7 +178,10 @@ export function Download() {
       {byDate && byDay && byDay.unsure.length > 0 && <p className="help hint">YouTube lists dates as "3 years ago". Videos too close to your date stay unticked until their exact date is checked, which takes a second or two each.</p>}
     </>}
     <Rows items={shown} height={56} className="grow" empty={probe.running ? <p className="empty">Reading the link. Large channels can take a minute.</p> : found.length ? <p className="empty">Nothing matches this filter.</p> : !probe.error && !mixed && <div className="empty"><p>Paste a link above to see its videos. You choose which ones to download.</p><p>Several links work too, one per line with Shift+Enter.</p></div>}
-      render={(i, n) => <label key={i.url} className={`item ${picked.has(i.url) ? "on" : ""}`}>
+      render={(i, n) => <label key={i.url} className={`item ${picked.has(i.url) ? "on" : ""}`} onContextMenu={(e) => openMenu(e, [
+        { label: "Open in browser", icon: <ExternalLink />, run: () => run("open.url", { url: i.url }) },
+        { label: "Copy link", icon: <Copy />, run: () => copyText(i.url).then(() => toast("success", "Link copied"), () => toast("error", "The link could not be copied")) },
+      ])}>
         <input type="checkbox" checked={picked.has(i.url)} onChange={(e) => tick(n, e.nativeEvent as MouseEvent)} />
         {settings.ui.thumbnails && <Thumb src={i.thumbnail} />}
         <span className="item-main"><span className="item-title" title={i.title}>{i.title}</span><span className="muted">{[i.channel, i.upload_date && `${i.approx_date ? "around " : ""}${date(i.upload_date)}`].filter(Boolean).join(", ")}</span></span>

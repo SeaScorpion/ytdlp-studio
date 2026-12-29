@@ -19,8 +19,9 @@ export function Settings() {
       {tab === "downloads" && <>
         <section>
           <Select label="Default preset" value={s.default_preset} onChange={(default_preset) => put({ default_preset })} options={presets.map((p) => [p.id, p.name])} />
-          <Num label="Downloads at once" value={s.concurrent} min={1} max={16} onChange={(concurrent) => put({ concurrent: Math.round(concurrent) })} help="Two or three is usually best. Many at once can get you blocked by a site." />
+          <Num label="Downloads at once" value={s.concurrent} min={1} max={16} onChange={(concurrent) => put({ concurrent: Math.round(concurrent) })} help="One is easiest on your disk. Many at once can also get you blocked by a site." />
           <Text label="Speed limit" value={s.rate_limit} onChange={(rate_limit) => put({ rate_limit })} placeholder="No limit" help='For each download, such as "500K" or "2M" per second.' />
+          <Toggle label="Give way to other programs" help="Downloads and conversions run at low priority, so the computer stays responsive. They may take a little longer when it is busy." value={s.gentle} onChange={(gentle) => put({ gentle })} />
           <Toggle label="Continue the queue when the app opens" value={s.resume_on_launch} onChange={(resume_on_launch) => put({ resume_on_launch })} />
         </section>
         <section><h2>Links and duplicates</h2>
@@ -33,6 +34,7 @@ export function Settings() {
           <PatternField label="Channel links" value={s.folder_channel} onChange={(folder_channel) => put({ folder_channel })} fields={FOLDER_FIELDS} sample={folderSample} />
           <PatternField label="Playlist links" value={s.folder_playlist} onChange={(folder_playlist) => put({ folder_playlist })} fields={FOLDER_FIELDS} sample={folderSample} />
           <PatternField label="Single videos" value={s.folder_video} onChange={(folder_video) => put({ folder_video })} fields={FOLDER_FIELDS} sample={folderSample} /></section>
+        <section><PathField label="Working folder" value={s.work_dir} onChange={(work_dir) => put({ work_dir })} placeholder="Beside the finished files" help="Where unfinished files are kept. On another drive, each finished file is copied across once." /></section>
         <section><PatternField label="Filename" value={s.filename} onChange={(filename) => put({ filename })} fields={FILE_FIELDS} sample={fileSample} />
           {!s.filename.includes("[%(id)s]") && <p className="help warn">Keep [%(id)s] in the name so renamed or moved videos are still recognised as downloaded.</p>}
           {!s.filename.includes("%(ext)s") && <p className="help warn">Add .%(ext)s at the end, or files will have no type.</p>}</section>

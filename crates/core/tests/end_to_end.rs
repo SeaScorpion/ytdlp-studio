@@ -163,7 +163,9 @@ fn pause_resume_cancel_and_restart() {
     e.call("jobs.action", json!({ "action": "pause", "ids": [1, 2, 3] })).unwrap();
     until("pause", || statuses(&e) == ["paused"; 3]);
     let dir = t.path().join("dl/Playlists/Mix - One");
-    assert!(files(&dir).iter().any(|f| f.ends_with(".part")), "{:?}", files(&dir));
+    let part = |d: &Path| walkdir::WalkDir::new(d.join(".unfinished")).into_iter().flatten().any(|e| e.path().extension().is_some_and(|x| x == "part"));
+    assert!(part(&dir));
+    assert!(files(&dir).iter().all(|f| f == ".unfinished"), "{:?}", files(&dir));
     e.call("jobs.action", json!({ "action": "cancel", "ids": [2] })).unwrap();
     e.call("jobs.action", json!({ "action": "resume", "ids": [1, 3] })).unwrap();
     until("running again", || statuses(&e)[0] == "running");
@@ -171,9 +173,7 @@ fn pause_resume_cancel_and_restart() {
     until("stopped", || statuses(&e)[0] == "queued");
     drop(e);
     // As if it had been stopped after downloading but before tags were written.
-    for f in files(&dir) {
-        std::fs::remove_file(dir.join(f)).unwrap();
-    }
+    std::fs::remove_dir_all(dir.join(".unfinished")).unwrap();
     std::fs::copy(t.path().join("vid1.mp4"), dir.join("vid1 [vid1].mp4")).unwrap();
     // The queue survives a restart and waits to be resumed.
     let (e, _) = open(t.path());
@@ -186,6 +186,52 @@ fn pause_resume_cancel_and_restart() {
     assert_eq!(statuses(&e), ["done", "cancelled", "done"]);
     assert!(dir.join("vid1 [vid1].nfo").is_file(), "the interrupted video was finished off");
     assert_eq!(e.call("library", json!({})).unwrap().as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn clearing_stops_everything_and_leaves_no_partial_files() {
+    if !ready() { return; }
+    let t = tempfile::tempdir().unwrap();
+    let base = serve(t.path());
+    let (e, ev) = open(t.path());
+    let work = t.path().join("fast drive");
+    let mut s = e.call("state", json!({})).unwrap()["settings"].clone();
+    assert_eq!((&s["concurrent"], &s["gentle"]), (&json!(1), &json!(true)));
+    s["work_dir"] = json!("relative");
+    assert!(e.call("settings.save", json!({ "settings": s })).is_err());
+    s["work_dir"] = json!(work);
+    e.call("settings.save", json!({ "settings": s })).unwrap();
+    let items = list(&e, &ev, &format!("{base}/feed.xml"));
+    e.call("enqueue", json!({ "items": [items[1]], "preset": "best-mp4" })).unwrap();
+    settled(&e);
+    assert_eq!(statuses(&e), ["done"]);
+    let dir = t.path().join("dl/Playlists/Mix - One");
+    assert_eq!(files(&dir), ["vid2 [vid2].mp4", "vid2 [vid2].nfo"]);
+    assert!(files(&work).is_empty(), "{:?}", files(&work));
+
+    s["rate_limit"] = json!("5K");
+    e.call("settings.save", json!({ "settings": s })).unwrap();
+    let mut first = items[0].clone();
+    first["id"] = json!("vid1");
+    e.call("enqueue", json!({ "items": [first, items[2]], "preset": "best-mp4" })).unwrap();
+    until("start", || e.call("jobs", json!({})).unwrap()["jobs"][1]["percent"].as_f64().unwrap() > 1.0);
+    assert!(!files(&work).is_empty());
+    // Left by version 1.1, and somebody else's file that must stay.
+    std::fs::write(dir.join("vid1 [vid1].mp4.part"), "x").unwrap();
+    std::fs::write(dir.join("other [zzz].mp4.part"), "x").unwrap();
+    e.call("jobs.action", json!({ "action": "clear" })).unwrap();
+    until("clear", || statuses(&e).is_empty());
+    until("tidy", || files(&work).is_empty());
+    assert_eq!(files(&dir), ["other [zzz].mp4.part", "vid2 [vid2].mp4", "vid2 [vid2].nfo"]);
+}
+
+#[test]
+fn only_web_links_open() {
+    let t = tempfile::tempdir().unwrap();
+    let (e, _) = open(t.path());
+    for u in ["file:///C:/x.exe", "calc.exe", "https://x/ y", "javascript:alert(1)", ""] {
+        assert!(e.call("open.url", json!({ "url": u })).is_err(), "{u}");
+    }
 }
 
 #[test]

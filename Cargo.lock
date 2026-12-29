@@ -3614,7 +3614,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "studio-core"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3631,6 +3631,7 @@ dependencies = [
  "ureq",
  "walkdir",
  "which",
+ "windows-sys 0.61.2",
  "zip",
 ]
 
@@ -5482,7 +5483,7 @@ dependencies = [
 
 [[package]]
 name = "ytdlp-studio"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "serde_json",
  "studio-core",

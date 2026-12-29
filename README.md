@@ -36,6 +36,8 @@ Change any of this in **Settings, Folders and filenames**. Each preset can also 
 - **Layout:** drag tabs to move, split or stack screens. Save arrangements in **Appearance**.
 - **Custom CSS:** if it makes the app unusable, press Ctrl+Shift+0 to turn it off.
 - **Schedules:** only run while the app is open, and are off by default.
+- **Unfinished files:** wait in a `.unfinished` folder beside the finished ones, or in a working folder you choose, and go when a download finishes or leaves the queue.
+- **Easy on your computer:** downloads run one at a time and at low priority. Change both in **Settings, Downloads**.
 - **Pausing:** stops yt-dlp and continues from the partial file, where the site allows it.
 - **YouTube stopped working?** Update yt-dlp in **Settings, Tools** first.
 

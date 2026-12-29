@@ -13,6 +13,12 @@ pub struct Settings {
     pub filename: String,
     pub default_preset: String,
     pub concurrent: usize,
+    /// Helpers use low processor and disk priority.
+    pub gentle: bool,
+    /// Where unfinished files go. Empty: a separate folder beside the finished ones.
+    pub work_dir: String,
+    /// Which defaults this file was saved with.
+    pub revision: u32,
     pub rate_limit: String,
     pub resume_on_launch: bool,
     /// "ask" | "video" | "playlist": links that point at a video inside a playlist
@@ -50,7 +56,10 @@ impl Default for Settings {
             folder_overrides: vec![],
             filename: "%(title).150B [%(id)s].%(ext)s".into(),
             default_preset: "best-mp4".into(),
-            concurrent: 2,
+            concurrent: 1,
+            gentle: true,
+            work_dir: String::new(),
+            revision: 0,
             rate_limit: String::new(),
             resume_on_launch: false,
             mixed_link: "ask".into(),

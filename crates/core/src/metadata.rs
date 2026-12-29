@@ -50,11 +50,12 @@ fn embed_video(v: &Video, path: &Path, ffmpeg: Option<&Path>) -> Result<()> {
     c.args(["-y", "-v", "error", "-i"]).arg(path);
     c.args(["-map", "0", "-dn", "-ignore_unknown", "-c", "copy"]);
     if ["mp4", "mov", "m4v"].contains(&ext.as_str()) {
-        c.args(["-c:s", "mov_text", "-movflags", "+faststart"]);
+        // Not "+faststart": that writes the whole file a second time.
+        c.args(["-c:s", "mov_text"]);
     }
     c.args(["-metadata", &format!("genre={}", v.category)]);
     c.args(["-metadata", &format!("keywords={}", v.tags.join(", "))]);
-    let out = c.arg(&tmp).output().context("Could not run ffmpeg")?;
+    let out = process::output(c.arg(&tmp)).context("Could not run ffmpeg")?;
     let ok = out.status.success() && fs::metadata(&tmp).map(|m| m.len() > 0).unwrap_or(false);
     if !ok {
         let _ = fs::remove_file(&tmp);

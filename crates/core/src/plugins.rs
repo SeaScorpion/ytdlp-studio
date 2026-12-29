@@ -177,7 +177,7 @@ impl Session {
         for (k, v) in c["env"].as_object().into_iter().flatten() {
             cmd.env(k, sub(v.as_str().unwrap_or("")));
         }
-        let mut child = cmd.spawn().with_context(|| format!("Could not start \"{}\". Is it installed?", program.display()))?;
+        let mut child = process::spawn(&mut cmd).with_context(|| format!("Could not start \"{}\". Is it installed?", program.display()))?;
         let stdin = child.stdin.take().unwrap();
         let (tx, rx) = channel();
         let out = child.stdout.take().unwrap();

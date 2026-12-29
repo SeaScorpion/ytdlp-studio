@@ -120,7 +120,7 @@ fn preset_values_reach_the_command() {
     p.options.insert("--sleep-interval".into(), json!("5"));
     p.options.insert("--add-headers".into(), json!(["A:1", "B:2"]));
     p.options.insert("--geo-bypass".into(), json!(true));
-    let c = args::download(&s, &p, &Default::default(), &item("playlist", "L"), Path::new("/r/L"), false).unwrap().join(" ");
+    let c = args::download(&s, &p, &Default::default(), &item("playlist", "L"), Path::new("/r/L"), None).unwrap().join(" ");
     for x in ["-S res:1080,fps,vcodec:h264,acodec:aac", "--embed-subs", "--sponsorblock-remove default", "--sleep-interval 5", "--add-headers A:1 --add-headers B:2", "--geo-bypass", "--retries 3", "--limit-rate 2M", "-P /r/L", "-- https://x/abc"] {
         assert!(c.contains(x), "{x} in {c}");
     }

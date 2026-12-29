@@ -90,7 +90,7 @@ pub fn list(
     if limit > 0 {
         c.args(["--playlist-end", &limit.to_string()]);
     }
-    let mut child = c.args(["--", url]).spawn()?;
+    let mut child = process::spawn(c.args(["--", url]))?;
     let err = child.stderr.take().unwrap();
     let errors = std::thread::spawn(move || {
         let mut b = vec![];
@@ -142,7 +142,7 @@ pub fn dates(
         let mut c = process::command(ytdlp);
         c.args(common).args(["--no-playlist", "--ignore-errors", "--ignore-no-formats-error", "--skip-download"]);
         c.args(["--print", "@@D|%(upload_date|)s|%(original_url)s", "--"]).args(part).stderr(std::process::Stdio::null());
-        let mut child = c.spawn()?;
+        let mut child = process::spawn(&mut c)?;
         let mut go = started(child.id());
         if go {
             for line in BufReader::new(child.stdout.take().unwrap()).split(b'\n').map_while(|l| l.ok()) {
