@@ -1,0 +1,10 @@
+target/
+node_modules/
+ui/dist/
+src-tauri/gen/
+# Anything the app creates when it runs from this folder
+/data/
+/Downloads/
+/YTDLP-Studio.exe
+cookies*.txt
+*.part

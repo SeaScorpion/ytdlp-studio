@@ -1,0 +1,28 @@
+[package]
+name = "studio-core"
+version.workspace = true
+edition.workspace = true
+description = "Download engine for YTDLP Studio. No GUI code lives here."
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+lofty = "0.22"
+regex = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+trash = "5"
+ureq = "3"
+walkdir = "2"
+which = "7"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[dev-dependencies]
+tempfile = "3"
+tiny_http = "0.12"
+which = "7"

@@ -1,2 +1,60 @@
-# ytdlp-studio
-my YT GLP GUI
+# YTDLP Studio
+
+A Windows app for [yt-dlp](https://github.com/yt-dlp/yt-dlp), built with Rust and Tauri. Paste a video, playlist or channel link, choose which videos you want, and download them.
+
+## Get it
+
+1. Open the **Actions** tab, choose the newest green **Windows build**, and download **YTDLP-Studio-windows**. You need to be signed in to GitHub.
+2. Unzip it into a folder you can write to, not Program Files.
+3. Run `YTDLP-Studio.exe`. It is not code-signed, so Windows may show a SmartScreen warning.
+4. Select **Install all** to fetch yt-dlp, ffmpeg and Deno from their official GitHub releases.
+
+The app needs Microsoft's WebView2, which is included with Windows 11 and current Windows 10.
+
+## Where things go
+
+```text
+Your folder
+├── YTDLP-Studio.exe
+├── data                 settings, library, helper programs, plugins
+└── Downloads
+    ├── Channels\<channel name>
+    ├── Playlists\<playlist name>
+    └── Videos
+```
+
+Change any of this in **Settings, Folders and filenames**. Each preset can also have its own folders.
+
+## Good to know
+
+- **Duplicates:** a video is skipped when a file with its ID is already in the destination folder. Keep `[%(id)s]` in the filename for this to work after renaming or moving files.
+- **Layout:** drag tabs to move, split or stack screens. Save arrangements in **Appearance**.
+- **Custom CSS:** if it makes the app unusable, press Ctrl+Shift+0 to turn it off.
+- **Schedules:** only run while the app is open, and are off by default.
+- **Pausing:** stops yt-dlp and continues from the partial file, where the site allows it.
+- **YouTube stopped working?** Update yt-dlp in **Settings, Tools** first.
+
+## Jellyfin and Emby
+
+Each video gets its category as the *genre* and your tags as *keywords*, inside the file. Media servers read tags more reliably from NFO files, so one is written beside each video too. Add the download folder as a **Movies** library with NFO metadata turned on.
+
+## Plugins
+
+Plugins are [MCP](https://modelcontextprotocol.io) servers, so they can be written in any language. AI tagging is planned as one. See [docs/PLUGINS.md](docs/PLUGINS.md).
+
+## Build it yourself
+
+Needs Rust, Node 22 and Microsoft's C++ Build Tools.
+
+```powershell
+cd ui; npm ci; npm run build; cd ..
+cargo build --release -p ytdlp-studio --features custom-protocol
+```
+
+| Folder | Contents |
+|---|---|
+| `crates/core` | The engine: queue, folders, tags, schedules, plugins. No window code |
+| `src-tauri` | The window and tray icon |
+| `ui` | The interface, in React and TypeScript |
+
+`cargo test -p studio-core` runs the tests. To work on the interface in a browser, run `cargo run -p studio-core --example devserver -- <data folder> <download folder>` and `npm run dev` in `ui`.
