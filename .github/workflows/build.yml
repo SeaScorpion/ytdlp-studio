@@ -51,7 +51,14 @@ jobs:
           New-Item -ItemType Directory smoke | Out-Null
           Copy-Item target/release/YTDLP-Studio.exe smoke/
           $p = Start-Process smoke/YTDLP-Studio.exe -PassThru
-          Start-Sleep 20
+          # The layout is saved once the interface has loaded and reached the engine.
+          $loaded = $false; $clock = [Diagnostics.Stopwatch]::StartNew()
+          while (-not $loaded -and -not $p.HasExited -and $clock.Elapsed.TotalSeconds -lt 90) {
+            Start-Sleep 1
+            $loaded = (Test-Path smoke/data/settings.json) -and (Select-String -Quiet '"layout"' smoke/data/settings.json)
+          }
+          "Interface loaded: $loaded after $([int]$clock.Elapsed.TotalSeconds) seconds"
+          Start-Sleep 2
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
@@ -60,8 +67,7 @@ jobs:
           if ($p.HasExited) { throw "The app closed with code $($p.ExitCode)" }
           $p.Refresh()
           if ($p.MainWindowTitle -ne "YTDLP Studio") { throw "No window appeared" }
-          # The layout is only saved once the interface has loaded and reached the engine.
-          if (-not (Select-String -Quiet '"layout"' smoke/data/settings.json)) { throw "The interface did not load" }
+          if (-not $loaded) { throw "The interface did not load" }
           Stop-Process $p
 
       - uses: actions/upload-artifact@v4
