@@ -149,6 +149,9 @@ fn pause_resume_cancel_and_restart() {
     if !ready() { return; }
     let t = tempfile::tempdir().unwrap();
     let base = serve(t.path());
+    // About a megabyte, so it cannot finish at 20 KB/s before a slow computer pauses it.
+    let big = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:d=6", "-c:v", "libx264", "-b:v", "2M", "-pix_fmt", "yuv420p"]).arg(t.path().join("vid1.mp4")).status().unwrap();
+    assert!(big.success());
     let (e, ev) = open(t.path());
     let mut s = e.call("state", json!({})).unwrap()["settings"].clone();
     s["rate_limit"] = json!("20K");
