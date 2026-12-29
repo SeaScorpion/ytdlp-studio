@@ -109,4 +109,10 @@ jobs:
             "2. Run \`YTDLP-Studio.exe\`. It is not code-signed, so Windows may show a SmartScreen warning." \
             "3. Select **Install all** to fetch yt-dlp, ffmpeg and Deno." "" \
             "To update, replace \`YTDLP-Studio.exe\` and keep the \`data\` folder." > notes.md
-          gh release create "$TAG" "$zip" "$zip.sha256" --verify-tag --title "YTDLP Studio ${TAG#v}" --notes-file notes.md --generate-notes
+          # A release made on the website already exists, so only add the files to it.
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$zip" "$zip.sha256" --clobber
+            [ -n "$(gh release view "$TAG" --json body -q .body)" ] || gh release edit "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" "$zip" "$zip.sha256" --verify-tag --title "YTDLP Studio ${TAG#v}" --notes-file notes.md --generate-notes
+          fi

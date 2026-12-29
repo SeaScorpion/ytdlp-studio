@@ -63,10 +63,6 @@ cargo build --release -p ytdlp-studio --features custom-protocol
 
 ### Publish a new version
 
-Change `version` in `Cargo.toml` and `src-tauri/tauri.conf.json`, run `cargo check -p studio-core` to update `Cargo.lock`, commit, then push a matching tag:
+Change `version` in `Cargo.toml` and `src-tauri/tauri.conf.json`, run `cargo check -p studio-core` to update `Cargo.lock`, commit and push. Then on GitHub open **Releases**, choose **Draft a new release**, create a matching tag such as `v1.0.1` on `main`, and publish it.
 
-```powershell
-git tag v1.0.1; git push origin main v1.0.1
-```
-
-GitHub builds the app, tests it and adds it to a release.
+GitHub builds and tests the app, then adds the download to that release about 12 minutes later. Pushing the tag with git works too.
