@@ -62,19 +62,15 @@ pub fn kill_all() {
 /// yt-dlp starts helpers (and its Windows build starts itself again), so the
 /// whole tree has to go.
 pub fn kill_tree(pid: u32) {
+    // Not taskkill: it can take most of a minute on a busy computer.
     #[cfg(windows)]
-    let mut c = {
-        let mut c = command(Path::new("taskkill"));
-        c.args(["/PID", &pid.to_string(), "/T", "/F"]);
-        c
-    };
+    job::kill_tree(pid);
     #[cfg(unix)]
-    let mut c = {
+    {
         let mut c = command(Path::new("kill"));
         c.args(["-KILL", "--", &format!("-{pid}")]);
-        c
-    };
-    let _ = c.stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ = c.stdout(Stdio::null()).stderr(Stdio::null()).status();
+    }
 }
 
 /// Tells the person why the app cannot start, before it has a window.
@@ -118,9 +114,10 @@ pub mod job {
     use std::os::windows::io::AsRawHandle;
     use std::sync::OnceLock;
     use std::time::Duration;
-    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
     use windows_sys::Win32::System::JobObjects::*;
-    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SET_INFORMATION};
+    use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_SET_INFORMATION, PROCESS_TERMINATE};
 
     #[link(name = "ntdll")]
     extern "system" {
@@ -183,6 +180,53 @@ pub mod job {
         }
     }
 
+    /// Ends a helper and everything it started. Only touches the app's own helpers.
+    pub fn kill_tree(pid: u32) {
+        let mut tree = HashSet::from([pid]);
+        // Look again after each round, in case one was just starting another.
+        for _ in 0..5 {
+            let ours: HashSet<u32> = members().into_iter().collect();
+            let parents = parents();
+            while parents.iter().any(|(p, parent)| ours.contains(p) && tree.contains(parent) && tree.insert(*p)) {}
+            let alive: Vec<u32> = tree.iter().copied().filter(|p| ours.contains(p)).collect();
+            if alive.is_empty() {
+                return;
+            }
+            for p in alive {
+                // SAFETY: the handle is checked and closed.
+                unsafe {
+                    let h = OpenProcess(PROCESS_TERMINATE, 0, p);
+                    if !h.is_null() {
+                        TerminateProcess(h, 1);
+                        CloseHandle(h);
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    }
+
+    /// (process, the process that started it) for everything running.
+    fn parents() -> Vec<(u32, u32)> {
+        let mut out = vec![];
+        // SAFETY: the structure's size is set as the call requires, and the handle is closed.
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snap == INVALID_HANDLE_VALUE {
+                return out;
+            }
+            let mut e: PROCESSENTRY32W = std::mem::zeroed();
+            e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut more = Process32FirstW(snap, &mut e);
+            while more != 0 {
+                out.push((e.th32ProcessID, e.th32ParentProcessID));
+                more = Process32NextW(snap, &mut e);
+            }
+            CloseHandle(snap);
+        }
+        out
+    }
+
     /// Lets other programs use the disk first.
     fn low_io(pid: u32) {
         // SAFETY: the handle is checked and closed; the value is a 32-bit priority hint.
@@ -220,6 +264,7 @@ pub mod job {
             }
         }
 
+        /// One test, because both parts look at every helper the app has.
         #[test]
         fn helpers_and_their_children_are_gentle_and_close_with_the_app() {
             set_gentle(true);
@@ -235,6 +280,18 @@ pub mod job {
                 assert!(std::time::Instant::now() < end, "{m:?} {all:?}");
                 std::thread::sleep(Duration::from_millis(200));
             }
+            // Stopping one takes its children along, and quickly.
+            let clock = std::time::Instant::now();
+            super::kill_tree(child.id());
+            child.wait().unwrap();
+            while !members().is_empty() {
+                assert!(clock.elapsed() < Duration::from_secs(3), "{:?}", members());
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            println!("stopped in {:?}", clock.elapsed());
+
+            let mut c = command(Path::new("cmd"));
+            let mut child = spawn(c.args(["/c", "ping -n 60 127.0.0.1"])).unwrap();
             // Closing the job is what Windows does when the app goes away.
             unsafe { TerminateJobObject(handle() as *mut c_void, 1) };
             child.wait().unwrap();
