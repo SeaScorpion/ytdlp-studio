@@ -246,7 +246,11 @@ impl Engine {
                         _ => "Processing",
                     };
                     self.change(id, |j| {
-                        (j.phase, j.percent, j.speed, j.eta) = (what.into(), 100.0, 0.0, 0.0);
+                        (j.phase, j.speed, j.eta) = (what.into(), 0.0, 0.0);
+                        // Some steps, such as cover art, run before the download.
+                        if streams > 0 {
+                            j.percent = 100.0;
+                        }
                     });
                     self.push(id);
                 }

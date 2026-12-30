@@ -33,7 +33,8 @@ fn serve(dir: &Path) -> String {
             let _ = match std::fs::File::open(dir.join(&name)) {
                 Ok(f) if !name.is_empty() => {
                     let t = if name.ends_with("xml") { "application/rss+xml" } else { "video/mp4" };
-                    r.respond(tiny_http::Response::from_file(f).with_header(format!("Content-Type: {t}").parse::<tiny_http::Header>().unwrap()))
+                    // Always say how long the file is, as real sites do, or there is no percentage.
+                    r.respond(tiny_http::Response::from_file(f).with_chunked_threshold(usize::MAX).with_header(format!("Content-Type: {t}").parse::<tiny_http::Header>().unwrap()))
                 }
                 _ => r.respond(tiny_http::Response::empty(404)),
             };
