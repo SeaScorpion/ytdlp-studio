@@ -31,6 +31,17 @@ fn copy_dir(from: &Path, to: &Path, skip: &[&str]) -> Result<()> {
     Ok(())
 }
 
+/// Another program, such as a virus scanner, may hold a file for a moment.
+fn remove(f: &Path) -> Result<()> {
+    for _ in 0..50 {
+        if !f.exists() || fs::remove_file(f).is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    bail!("{} is in use. Close other copies of YTDLP Studio, then try again.", f.display())
+}
+
 fn has_data(d: &Path) -> bool {
     d.join("settings.json").is_file() || d.join("library.db").is_file()
 }
@@ -74,10 +85,17 @@ pub fn bring_in(data: &Path, old: &[(PathBuf, PathBuf)]) -> Result<Option<String
         if has_data(data) {
             backup(data, "before-move")?;
             for n in ["settings.json", "library.db", "library.db-wal", "library.db-shm"] {
-                let _ = fs::remove_file(data.join(n));
+                remove(&data.join(n))?;
             }
         }
         copy_dir(&side, data, &[])?;
+        // Only counts as done once the library reads back complete.
+        let count = |d: &Path| -> Result<usize> {
+            Ok(if d.join("library.db").is_file() { Db::open(&d.join("library.db"))?.videos()?.len() } else { 0 })
+        };
+        if count(data)? != count(&side)? {
+            bail!("Your library in {key} could not be copied completely. The old copy is unchanged.");
+        }
         mark()?;
         let _ = fs::remove_dir_all(&side);
         let _ = fs::write(from.join("MOVED.txt"), format!("YTDLP Studio now keeps its data in:\r\n{}\r\n\r\nThis older copy is no longer used. Delete it once you have checked that everything is there.\r\n", data.display()));
