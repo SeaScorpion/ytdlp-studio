@@ -4,11 +4,16 @@ use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 
+/// Format of the database. Raise it when tables change.
+const VERSION: u32 = 1;
+
 pub struct Db(Connection);
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
         let c = Connection::open(path)?;
+        let found: u32 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        crate::migrate::check(found, VERSION)?;
         c.execute_batch(
             "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
              CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY, data TEXT NOT NULL);
@@ -18,6 +23,7 @@ impl Db {
              CREATE TABLE IF NOT EXISTS folders(path TEXT PRIMARY KEY, source TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS seen(schedule TEXT, url TEXT, PRIMARY KEY(schedule, url));",
         )?;
+        c.pragma_update(None, "user_version", VERSION)?;
         Ok(Db(c))
     }
 

@@ -22,36 +22,26 @@ export const LAYOUTS: { name: string; apply: Apply; popout?: boolean }[] = [
 export const currentLayout = () => api?.toJSON();
 export function useLayout(l: any, popout = false) {
   if (!api) return;
-  saveUi({ popout });
+  saveUi({ popout, popoutOpen: popout ? useStore.getState().settings.ui.popoutOpen : "" });
   const back = api.activePanel?.id;
   api.clear();
   try { typeof l === "function" ? l(api) : api.fromJSON(structuredClone(l)); if (!api.panels.length) throw 0; } catch { api.clear(); standard(api); }
+  // Before 1.3 the pop-outs were loose windows, which older layouts still hold.
+  if (popout) for (const id of POPOUTS) { const p = api.getPanel(id); if (p?.group.api.location.type === "floating") api.removePanel(p); }
   if (back === "appearance" && !api.getPanel(back)) add(api, back, { referencePanel: api.panels[0].id, direction: "within" });
 }
-const FLOAT: Record<string, { width: number; height: number }> = { queue: { width: 540, height: 400 }, library: { width: 800, height: 520 } };
-/** Opens or closes a floating window inside the app, where it was last left. */
+const POPOUTS = ["queue", "library"];
+/** Opens or closes the window under a pop-out button. One is open at a time, as they share a corner. */
 export function togglePopout(id: string) {
-  if (!api) return;
-  const p = api.getPanel(id);
-  if (p && p.group.api.location.type !== "floating") { p.api.setActive(); return; }
-  if (p) {
-    const g = p.group.element.getBoundingClientRect(), m = document.querySelector("main .studio")!.getBoundingClientRect();
-    const spot = { left: Math.round(g.left - m.left), top: Math.round(g.top - m.top), width: Math.round(g.width), height: Math.round(g.height) };
-    saveUi({ popoutSizes: { ...useStore.getState().settings.ui.popoutSizes, [id]: spot } });
-    api.removePanel(p);
-    return;
-  }
-  const s = useStore.getState().settings.ui.popoutSizes[id], f = FLOAT[id];
-  const width = Math.min(s?.width ?? f.width, api.width - 16), height = Math.min(s?.height ?? f.height, api.height - 56);
-  // Kept on screen even if the app window is smaller than last time.
-  const left = Math.max(0, Math.min(s?.left ?? api.width - width - 12, api.width - width)), top = Math.max(0, Math.min(s?.top ?? 44, api.height - height));
-  add(api, id, undefined, { floating: { width, height, position: { left, top } } });
+  const p = api?.getPanel(id);
+  if (p) return p.api.setActive();
+  saveUi({ popoutOpen: useStore.getState().settings.ui.popoutOpen === id ? "" : id });
 }
 export function openPanel(id: string, quiet = false) {
   if (!api) return;
   const p = api.getPanel(id);
   if (p) { if (!quiet) p.api.setActive(); return; }
-  if (useStore.getState().settings.ui.popout && id in FLOAT) { if (!quiet) togglePopout(id); return; }
+  if (useStore.getState().settings.ui.popout && POPOUTS.includes(id)) { if (!quiet) togglePopout(id); return; }
   if (quiet && id === "queue") return add(api, id, api.panels.length ? { direction: "below" } : undefined, { initialHeight: Math.round(api.height * 0.34) });
   // Join the group with the main work in it, not a narrow queue strip.
   const host = ["download", "library", "settings", "presets", "appearance"].map((x) => api!.getPanel(x)).find(Boolean) ?? api.activePanel;

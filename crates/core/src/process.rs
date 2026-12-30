@@ -77,6 +77,20 @@ pub fn kill_tree(pid: u32) {
     let _ = c.stdout(Stdio::null()).stderr(Stdio::null()).status();
 }
 
+/// Tells the person why the app cannot start, before it has a window.
+pub fn alert(text: &str) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR};
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (body, title) = (wide(text), wide("YTDLP Studio"));
+        // SAFETY: both strings end in NUL and outlive the call.
+        unsafe { MessageBoxW(std::ptr::null_mut(), body.as_ptr(), title.as_ptr(), MB_ICONERROR) };
+    }
+    #[cfg(not(windows))]
+    eprintln!("{text}");
+}
+
 /// Opens a web address in the person's default browser.
 pub fn open_url(url: &str) -> io::Result<()> {
     #[cfg(windows)]

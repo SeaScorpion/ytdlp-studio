@@ -2,28 +2,42 @@
 
 A Windows app for [yt-dlp](https://github.com/yt-dlp/yt-dlp), built with Rust and Tauri. Paste a video, playlist or channel link, choose which videos you want, and download them.
 
+| | |
+|---|---|
+| Version | 1.3.0 ([release notes](CHANGELOG.md)) |
+| Platform | Windows 10 and 11, 64-bit |
+| Language | Rust with Tauri; the interface is React and TypeScript. An approved change from the usual C# and WPF |
+| App ID | `nz.seascorpion.ytdlpstudio` |
+| Data | `%LOCALAPPDATA%\nz.seascorpion.ytdlpstudio\data` |
+| Tracker | [Bugs and requests](https://claude.ai/artifact/GgbLV7X51PL7oPDoWYBLpn) (private) |
+
 ## Get it
 
 1. Download the zip from the [latest release](https://github.com/SeaScorpion/ytdlp-studio/releases/latest).
-2. Unzip it into a folder you can write to, not Program Files.
+2. Unzip it anywhere you like.
 3. Run `YTDLP-Studio.exe`. It is not code-signed, so Windows may show a SmartScreen warning.
 4. Select **Install all** to fetch yt-dlp, ffmpeg and Deno from their official GitHub releases.
 
 The app needs Microsoft's WebView2, which is included with Windows 11 and current Windows 10.
 
-To update, replace `YTDLP-Studio.exe` and keep the `data` folder.
+To update, close the app and replace `YTDLP-Studio.exe`. Your data is kept separately. When updating from 1.2 or older, put the new `.exe` where the old one was, so it can find your data.
 
 ## Where things go
 
 ```text
-Your folder
-├── YTDLP-Studio.exe
-├── data                 settings, library, helper programs, plugins
-└── Downloads
-    ├── Channels\<channel name>
-    ├── Playlists\<playlist name>
-    └── Videos
+Downloads\YTDLP Studio        or the folder you chose
+├── Channels\<channel name>
+├── Playlists\<playlist name>
+└── Videos
+
+%LOCALAPPDATA%\nz.seascorpion.ytdlpstudio\data
+├── settings.json and others  settings, presets, rules, schedules
+├── library.db                library, tags and queue
+├── bin, plugins              helper programs and plugins
+└── backups                   made before a new version changes the format
 ```
+
+To move to another computer, use **Settings, Backup**.
 
 Change any of this in **Settings, Folders and filenames**. Each preset can also have its own folders.
 
@@ -32,7 +46,7 @@ Change any of this in **Settings, Folders and filenames**. Each preset can also 
 - **Duplicates:** a video is skipped when a file with its ID is already in the destination folder. Keep `[%(id)s]` in the filename for this to work after renaming or moving files.
 - **Search:** `title: weld, channel: kiwi` searches single fields, `-shorts` or `-title: live` leaves things out, and quotes keep a phrase together. `category:` and `tag:` work in the Library.
 - **By date:** ticks videos uploaded on or before, on or after, or between dates. YouTube lists dates as "3 years ago", so videos too close to your date stay unticked until you choose **Check exact dates**.
-- **Pop-out layout:** in **Appearance**, keeps the queue and library in floating windows opened from the top right. The queue button shows the current video, with the whole batch on the line below.
+- **Pop-out layout:** in **Appearance**, opens the queue and library from buttons at the top right. Drag a window's left or bottom edge to resize it. The queue button shows the current video, with the whole batch on the line below.
 - **Layout:** drag tabs to move, split or stack screens. Save arrangements in **Appearance**.
 - **Custom CSS:** if it makes the app unusable, press Ctrl+Shift+0 to turn it off.
 - **Schedules:** only run while the app is open, and are off by default.
@@ -68,6 +82,6 @@ cargo build --release -p ytdlp-studio --features custom-protocol
 
 ### Publish a new version
 
-Change `version` in `Cargo.toml` and `src-tauri/tauri.conf.json`, run `cargo check -p studio-core` to update `Cargo.lock`, commit and push. Then on GitHub open **Releases**, choose **Draft a new release**, create a matching tag such as `v1.0.1` on `main`, and publish it.
+Change `version` in `Cargo.toml` and `src-tauri/tauri.conf.json`, add the version to `CHANGELOG.md` and the table above, run `cargo check -p studio-core` to update `Cargo.lock`, commit and push. Then on GitHub open **Releases**, choose **Draft a new release**, create a matching tag such as `v1.0.1` on `main`, and publish it.
 
 GitHub builds and tests the app, then adds the download to that release about 12 minutes later. Pushing the tag with git works too.

@@ -1,5 +1,5 @@
 //! Shared state, saving and loading.
-use crate::{db::Db, folders, model::*, options::Opt, plugins::PluginState, process, tools};
+use crate::{db::Db, folders, migrate, model::*, options::Opt, plugins::PluginState, process, tools};
 use anyhow::{Context, Result};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
@@ -34,6 +34,8 @@ pub(crate) struct State {
     pub installing: HashSet<String>,
     pub finished: (usize, usize),
     pub closing: bool,
+    /// Shown once, when the interface loads.
+    pub notice: String,
 }
 
 pub struct Inner {
@@ -78,7 +80,13 @@ impl Engine {
             fs::create_dir_all(data.join(d)).with_context(|| format!("Could not create {}", data.display()))?;
         }
         let f = |n: &str| data.join(format!("{n}.json"));
-        let mut settings: Settings = load(&f("settings")).unwrap_or_default();
+        let saved: Option<Settings> = load(&f("settings"));
+        let mut settings = saved.clone().unwrap_or(Settings { revision: migrate::REVISION, ..Default::default() });
+        migrate::check(settings.revision, migrate::REVISION)?;
+        let upgrade = settings.revision < migrate::REVISION;
+        if upgrade {
+            migrate::backup(data, &format!("format-{}", settings.revision))?;
+        }
         if settings.root.is_empty() {
             settings.root = downloads.to_string_lossy().into_owned();
         }
@@ -87,7 +95,10 @@ impl Engine {
             if settings.concurrent == 2 {
                 settings.concurrent = 1;
             }
-            settings.revision = 2;
+        }
+        if upgrade {
+            settings.revision = migrate::REVISION;
+            save(&f("settings"), &settings)?;
         }
         process::set_gentle(settings.gentle);
         let mut db = Db::open(&data.join("library.db"))?;
@@ -119,6 +130,7 @@ impl Engine {
             installing: HashSet::new(),
             finished: (0, 0),
             closing: false,
+            notice: String::new(),
             settings,
         };
         let e = Engine(Arc::new(Inner { data: data.into(), emit, st: Mutex::new(st), db: Mutex::new(db) }));
@@ -151,6 +163,9 @@ impl Engine {
     }
     pub(crate) fn plugin_dir(&self) -> PathBuf {
         self.0.data.join("plugins")
+    }
+    pub fn set_notice(&self, text: String) {
+        self.st().notice = text;
     }
     pub fn settings(&self) -> Settings {
         self.st().settings.clone()

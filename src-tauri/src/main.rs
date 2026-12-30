@@ -2,7 +2,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde_json::Value;
-use std::path::PathBuf;
 use studio_core::Engine;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -14,23 +13,21 @@ async fn call(engine: State<'_, Engine>, cmd: String, args: Value) -> Result<Val
     tauri::async_runtime::spawn_blocking(move || e.call(&cmd, args)).await.map_err(|e| e.to_string())?
 }
 
-fn writable(dir: &PathBuf) -> bool {
-    let probe = dir.join(".write-test");
-    let ok = std::fs::create_dir_all(dir).is_ok() && std::fs::write(&probe, "").is_ok();
-    let _ = std::fs::remove_file(probe);
-    ok
-}
-
-/// Everything lives beside the program. If that folder is read-only, the
-/// user's own app data and Downloads folders are used instead.
-fn folders(app: &AppHandle) -> Result<(PathBuf, PathBuf), Box<dyn std::error::Error>> {
+/// Where data and new downloads go: the user's own app data and Downloads
+/// folders. Versions before 1.3 kept both beside the program.
+fn start(app: &AppHandle, emit: studio_core::engine::Emit) -> Result<Engine, Box<dyn std::error::Error>> {
+    let data = app.path().app_local_data_dir()?.join("data");
+    let downloads = app.path().download_dir()?.join("YTDLP Studio");
+    std::fs::create_dir_all(&data)?;
+    let mut old = vec![];
     if let Some(here) = std::env::current_exe()?.parent() {
-        let data = here.join("data");
-        if writable(&data) {
-            return Ok((data, here.join("Downloads")));
-        }
+        old.push((here.join("data"), here.join("Downloads")));
     }
-    Ok((app.path().app_data_dir()?, app.path().download_dir()?.join("YTDLP Studio")))
+    old.push((app.path().app_data_dir()?, downloads.clone()));
+    let notice = studio_core::migrate::bring_in(&data, &old)?;
+    let engine = Engine::open(&data, &downloads, emit)?;
+    engine.set_notice(notice.unwrap_or_default());
+    Ok(engine)
 }
 
 fn show(app: &AppHandle) {
@@ -51,19 +48,24 @@ fn main() {
         .invoke_handler(tauri::generate_handler![call])
         .setup(|app| {
             let handle = app.handle().clone();
-            let (data, downloads) = folders(&handle)?;
             let h = handle.clone();
-            let engine = Engine::open(&data, &downloads, Box::new(move |name, v| {
+            let engine = start(&handle, Box::new(move |name, v| {
                 let _ = h.emit("studio", (name, v));
-            }))?;
-            app.manage(engine);
+            }));
+            match engine {
+                Ok(e) => app.manage(e),
+                Err(e) => {
+                    studio_core::process::alert(&format!("YTDLP Studio could not open your data.\n\n{e:#}"));
+                    std::process::exit(1);
+                }
+            };
 
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("YTDLP Studio")
                 .inner_size(1180.0, 780.0)
                 .min_inner_size(640.0, 460.0)
                 // Keeps the window's own cache with the rest of the app's files.
-                .data_directory(data.join("window"))
+                .data_directory(app.path().app_local_data_dir()?.join("window"))
                 .build()?;
 
             let open = MenuItem::with_id(app, "open", "Open YTDLP Studio", true, None::<&str>)?;

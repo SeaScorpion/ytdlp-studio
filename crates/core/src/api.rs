@@ -38,8 +38,10 @@ impl Engine {
         Ok(match cmd {
             "state" => {
                 let plugins = self.plugin_list();
-                let st = self.st();
+                let mut st = self.st();
+                let notice = std::mem::take(&mut st.notice);
                 json!({
+                    "notice": notice,
                     "settings": st.settings, "presets": st.presets, "rules": st.rules, "schedules": st.schedules,
                     "tools": st.tools, "plugins": plugins, "queue_paused": st.paused,
                     "data_dir": self.0.data, "version": env!("CARGO_PKG_VERSION"), "windows": cfg!(windows),
@@ -440,15 +442,16 @@ impl Engine {
             }
             "file.read" => {
                 let p = small_file(&a)?;
-                if std::fs::metadata(&p)?.len() > 4_000_000 {
+                if std::fs::metadata(&p)?.len() > 200_000_000 {
                     bail!("This file is too large");
                 }
                 json!(std::fs::read_to_string(&p).context("This is not a text file")?)
             }
             "backup.text" => {
+                let library = self.db().videos()?;
                 let st = self.st();
                 json!(serde_json::to_string_pretty(&json!({
-                    "app": "ytdlp-studio", "settings": st.settings, "presets": st.presets, "rules": st.rules, "schedules": st.schedules
+                    "app": "ytdlp-studio", "settings": st.settings, "presets": st.presets, "rules": st.rules, "schedules": st.schedules, "library": library
                 }))?)
             }
             "backup.inspect" => {
@@ -460,7 +463,7 @@ impl Engine {
                 for p in serde_json::from_value::<Vec<Preset>>(b["presets"].clone()).unwrap_or_default() {
                     risky(&p.name, &p.options, &p.extra_args, &mut warn);
                 }
-                let has: Vec<&str> = ["settings", "presets", "rules", "schedules"].into_iter().filter(|k| !b[*k].is_null()).collect();
+                let has: Vec<&str> = ["settings", "presets", "rules", "schedules", "library"].into_iter().filter(|k| !b[*k].is_null()).collect();
                 json!({ "sections": has, "warnings": warn })
             }
             "backup.import" => {
@@ -487,6 +490,19 @@ impl Engine {
                         match mine.iter_mut().find(|m| m.id == r.id) { Some(m) => *m = r, None => mine.push(r) }
                     }
                     self.run("rules.save", json!({ "rules": mine }))?;
+                }
+                if !b["library"].is_null() {
+                    let db = self.db();
+                    let mine: HashSet<String> = db.videos()?.into_iter().map(|v| v.filepath).collect();
+                    for mut v in get::<Vec<Video>>(&b, "library")? {
+                        let f = Path::new(&v.filepath);
+                        if f.is_absolute() && folders::is_media(&v.filepath, &v.media) && !mine.contains(&v.filepath) {
+                            v.missing = !f.is_file();
+                            db.save_video(&v)?;
+                        }
+                    }
+                    drop(db);
+                    self.emit("library", Value::Null);
                 }
                 if !b["schedules"].is_null() {
                     let mut mine = self.st().schedules.clone();

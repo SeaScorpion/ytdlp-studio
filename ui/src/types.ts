@@ -15,7 +15,7 @@ export interface Theme { name: string; colors: Record<string, string> }
 export interface Ui {
   theme: Theme; themes: Theme[]; font: string; mono: string; size: number; density: "compact" | "normal" | "roomy"; radius: number; gap: number;
   nav: "left" | "right" | "top" | "bottom"; navLabels: boolean; navHidden: string[]; statusBar: boolean; thumbnails: boolean; motion: boolean;
-  cssOn: boolean; css: string; layout: any; layouts: { name: string; layout: any; popout?: boolean }[]; popout: boolean; popoutSizes: Record<string, { left: number; top: number; width: number; height: number }>; libraryView: "list" | "grid"; simpleOptions: boolean;
+  cssOn: boolean; css: string; layout: any; layouts: { name: string; layout: any; popout?: boolean }[]; popout: boolean; popoutOpen: string; popoutSizes: Record<string, { width: number; height: number }>; libraryView: "list" | "grid"; simpleOptions: boolean;
 }
 export interface Settings {
   root: string; folder_channel: string; folder_playlist: string; folder_video: string; folder_overrides: { name: string; path: string }[]; filename: string; default_preset: string; concurrent: number; gentle: boolean; work_dir: string; rate_limit: string; resume_on_launch: boolean; mixed_link: string; duplicate_check: string;

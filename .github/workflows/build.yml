@@ -51,12 +51,17 @@ jobs:
         run: |
           New-Item -ItemType Directory smoke | Out-Null
           Copy-Item target/release/YTDLP-Studio.exe smoke/
+          # Stands in for a 1.2 install that is being updated.
+          New-Item -ItemType Directory smoke/data | Out-Null
+          '{"revision":2,"concurrent":3,"root":"C:\\Old videos"}' | Set-Content smoke/data/settings.json
+          $old = Get-FileHash smoke/data/settings.json
+          $data = "$env:LOCALAPPDATA/nz.seascorpion.ytdlpstudio/data"
           $p = Start-Process smoke/YTDLP-Studio.exe -PassThru
           # The layout is saved once the interface has loaded and reached the engine.
           $loaded = $false; $clock = [Diagnostics.Stopwatch]::StartNew()
           while (-not $loaded -and -not $p.HasExited -and $clock.Elapsed.TotalSeconds -lt 90) {
             Start-Sleep 1
-            $loaded = (Test-Path smoke/data/settings.json) -and (Select-String -Quiet '"layout"' smoke/data/settings.json)
+            $loaded = (Test-Path $data/settings.json) -and (Select-String -Quiet '"layout"' $data/settings.json)
           }
           "Interface loaded: $loaded after $([int]$clock.Elapsed.TotalSeconds) seconds"
           Start-Sleep 2
@@ -69,6 +74,11 @@ jobs:
           $p.Refresh()
           if ($p.MainWindowTitle -ne "YTDLP Studio") { throw "No window appeared" }
           if (-not $loaded) { throw "The interface did not load" }
+          $s = Get-Content -Raw $data/settings.json | ConvertFrom-Json
+          if ($s.concurrent -ne 3 -or $s.root -ne 'C:\Old videos') { throw "Old settings were not carried over" }
+          if ((Get-FileHash smoke/data/settings.json).Hash -ne $old.Hash) { throw "The old settings were changed" }
+          if (-not (Get-ChildItem $data/backups)) { throw "No backup was made" }
+          "Old data carried over"
           Stop-Process $p
 
       - uses: actions/upload-artifact@v4
@@ -81,7 +91,7 @@ jobs:
       - name: Collect the app
         run: |
           New-Item -ItemType Directory out | Out-Null
-          Copy-Item target/release/YTDLP-Studio.exe, README.md, THIRD_PARTY.md out/
+          Copy-Item target/release/YTDLP-Studio.exe, README.md, CHANGELOG.md, THIRD_PARTY.md out/
       - uses: actions/upload-artifact@v4
         with:
           name: YTDLP-Studio-windows
@@ -111,11 +121,12 @@ jobs:
           zip="YTDLP-Studio-${TAG#v}-windows-x64.zip"
           (cd app && zip -r "../$zip" .)
           sha256sum "$zip" > "$zip.sha256"
-          printf '%s\n' \
-            "1. Download **$zip** below and unzip it into a folder you can write to, not Program Files." \
+          awk -v v="${TAG#v}" '$0 == "## " v {f=1; next} /^## /{f=0} f' CHANGELOG.md > notes.md
+          printf '%s\n' "## Install" "" \
+            "1. Download **$zip** below and unzip it." \
             "2. Run \`YTDLP-Studio.exe\`. It is not code-signed, so Windows may show a SmartScreen warning." \
             "3. Select **Install all** to fetch yt-dlp, ffmpeg and Deno." "" \
-            "To update, replace \`YTDLP-Studio.exe\` and keep the \`data\` folder." > notes.md
+            "To update, close the app and replace \`YTDLP-Studio.exe\`." >> notes.md
           # A release made on the website already exists, so only add the files to it.
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" "$zip" "$zip.sha256" --clobber

@@ -55,6 +55,7 @@ export async function loadState() {
   const ui: Ui = { ...DEFAULT_UI, ...(s.settings.ui ?? {}) };
   applyUi(ui);
   set({ settings: { ...s.settings, ui }, presets: s.presets, rules: s.rules, schedules: s.schedules, plugins: s.plugins, version: s.version, dataDir: s.data_dir, ready: true, ...(s.tools.length ? { tools: s.tools } : {}) });
+  if (s.notice) toast("info", s.notice, { label: "OK", run: () => {} });
 }
 const ACTIVE = ["queued", "running", "paused"];
 function track(jobs: Job[]): { jobs: Job[]; batch: Batch } {

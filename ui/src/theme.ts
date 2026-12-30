@@ -24,7 +24,7 @@ export const THEMES: Theme[] = [
 export const DEFAULT_UI: Ui = {
   theme: PINK, themes: [], font: "Segoe UI Variable Text, Segoe UI", mono: "Cascadia Mono, Consolas", size: 13, density: "normal", radius: 5, gap: 0,
   nav: "left", navLabels: false, navHidden: [], statusBar: true, thumbnails: true, motion: true, cssOn: false, css: "",
-  layout: null, layouts: [], popout: false, popoutSizes: {}, libraryView: "list", simpleOptions: true,
+  layout: null, layouts: [], popout: false, popoutOpen: "", popoutSizes: {}, libraryView: "list", simpleOptions: true,
 };
 
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
